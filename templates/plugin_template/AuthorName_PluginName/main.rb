@@ -1,0 +1,52 @@
+# AuthorName_PluginName/main.rb
+# ============================================================================
+# TEMPLATE: This is where your plugin logic goes.
+# Replace "AuthorName" and "PluginName" with your own namespace.
+# ============================================================================
+
+module AuthorName
+  module PluginName
+
+    # Load framework helpers (namespaced inside your module)
+    Sketchup.require(File.join(__dir__, "open_sketchup_helpers"))
+
+    # -----------------------------------------------------------------------
+    # Your plugin logic goes here
+    # -----------------------------------------------------------------------
+
+    def self.my_action
+      model = Helpers.require_model
+      return unless model
+
+      Helpers.undo_wrap(model, "My Action Description") do
+        # TODO: Your code here
+        # Example:
+        #   faces = Helpers.get_faces(model.active_entities)
+        #   Helpers.selection_set(model, faces)
+        puts "PluginName: Action completed!"
+      end
+    end
+
+    # -----------------------------------------------------------------------
+    # Optional: Register a capability so other plugins can use your work
+    # -----------------------------------------------------------------------
+
+    # Helpers.registry_register("my_capability_name",
+    #   version: "1.0.0",
+    #   description: "What this does. Args: ... Returns: ...",
+    #   callable: method(:my_action)
+    # )
+
+    # -----------------------------------------------------------------------
+    # Menu registration (only once)
+    # -----------------------------------------------------------------------
+
+    unless file_loaded?(__FILE__)
+      UI.menu("Extensions").add_item("Plugin Display Name") do
+        my_action
+      end
+      file_loaded(__FILE__)
+    end
+
+  end
+end

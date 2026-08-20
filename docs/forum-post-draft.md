@@ -1,0 +1,79 @@
+# Forum Post Draft
+
+**Title**: "Open SketchUp Framework — A shared foundation for the AI plugin era"
+
+**Category**: Ruby API / Developers
+
+---
+
+**Post body:**
+
+---
+
+Hey everyone,
+
+I've been talking with a lot of developers in the SketchUp community lately, and I keep seeing the same pattern: with AI coding tools becoming mainstream, we're getting a flood of new plugins — which is great! But many of them:
+
+- Duplicate the same functionality (how many "select faces by area" plugins do we need?)
+- Skip basic things like undo support and proper namespacing
+- Can't reuse each other's work — everyone reinvents the wheel
+- Sometimes break other plugins because of namespace conflicts
+
+I don't think this is a people problem — it's a tooling problem. The AI tools generating this code don't know our community's best practices.
+
+## What if we fixed this at the source?
+
+I've started a project called **Open SketchUp Framework** — a community-driven set of:
+
+1. **A small helper file** (~200 lines) with the utilities everyone needs: proper undo wrapping, selection helpers, input dialogs, entity retrieval
+2. **An AGENTS.md file** that AI coding tools automatically read — so they generate code that follows best practices
+3. **A lightweight capability registry** so plugins can discover and reuse each other's features instead of duplicating them
+4. **Conventions and templates** for proper extension structure
+
+### Key design decisions:
+
+- **Zero friction** — no CLI tools, no package managers, no complex setup
+- **Fully Warehouse-compatible** — passes rubocop-sketchup, proper namespacing, RBZ-ready
+- **"Copy, don't link"** — each plugin copies the helpers into its own namespace (no version conflicts in the shared Ruby runtime)
+- **Opt-in everything** — your existing plugins continue working unchanged
+
+### The cool part: Inter-plugin communication
+
+Plugins can optionally register capabilities:
+
+```ruby
+$open_sketchup_registry ||= {}
+$open_sketchup_registry["select_faces_by_area"] = {
+  version: "1.0.0",
+  callable: method(:my_select_method)
+}
+```
+
+Other plugins can discover and use them:
+```ruby
+if cap = $open_sketchup_registry&.dig("select_faces_by_area")
+  faces = cap[:callable].call(100, 5000)
+end
+```
+
+This means Plugin B doesn't need to reimplement what Plugin A already does well.
+
+## What I need from you
+
+- **Feedback**: Does this approach make sense? What problems does it miss?
+- **Ideas**: What helpers would YOU want in the shared utility file? What do you copy-paste between plugins?
+- **Testing**: Try dropping the AGENTS.md file into your AI workflow — does it improve code quality?
+- **Contributions**: Experienced devs — help shape the conventions. The community will follow whatever standard we set.
+
+## Links
+
+- **GitHub**: [link to repo]
+- **README**: Full explanation with before/after code examples
+- **For AI coders**: `docs/for-ai-coders.md` — zero Ruby knowledge needed
+- **For experienced devs**: `docs/for-experienced-devs.md` — how to contribute and integrate
+
+This is v0.1 — a proposal and proof of concept. Nothing is set in stone. I'd love to hear what you think.
+
+---
+
+**Tags**: ruby-api, extensions, framework, community, ai-coding
