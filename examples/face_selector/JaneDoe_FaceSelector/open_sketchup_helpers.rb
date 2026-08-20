@@ -1,19 +1,69 @@
 # Open SketchUp Framework - Helpers Module
-# Version: 0.1.0
+# Version: 0.2.1
 # Namespaced inside JaneDoe::FaceSelector to avoid conflicts with other plugins.
 #
-# This is a copy of src/open_sketchup_helpers.rb, wrapped in the author's namespace.
+# This is a copy of src/open_sketchup_helpers.rb, wrapped in your namespace.
 # Each plugin gets its own copy — no shared library conflicts.
+
+module OpenSketchUp
+  module Registry
+    REGISTRY_VERSION = "0.2.1".freeze unless defined?(REGISTRY_VERSION)
+    @registry ||= {}
+
+    unless defined?(@methods_defined) && @methods_defined
+      @methods_defined = true
+
+      def self.register(capability_id, version:, callable:, description: "")
+        @registry ||= {}
+        @registry[capability_id.to_s] = {
+          version: version,
+          description: description,
+          callable: callable,
+          registered_at: Time.now
+        }
+      end
+
+      def self.find(capability_id)
+        @registry ||= {}
+        @registry[capability_id.to_s]
+      end
+
+      def self.list
+        @registry ||= {}
+        @registry.dup
+      end
+
+      def self.available?(capability_id)
+        !find(capability_id).nil?
+      end
+
+      def self.call(capability_id, *args, **kwargs, &block)
+        cap = find(capability_id)
+        raise ArgumentError, "OpenSketchUp::Registry: Capability '#{capability_id}' not found." unless cap
+
+        if kwargs.empty?
+          cap[:callable].call(*args, &block)
+        else
+          cap[:callable].call(*args, **kwargs, &block)
+        end
+      end
+    end
+  end
+end
 
 module JaneDoe
   module FaceSelector
     module Helpers
-      VERSION = "0.1.0".freeze
+      VERSION = "0.2.1".freeze
 
       # === UNDO OPERATIONS ===
 
-      def self.undo_wrap(model, operation_name, disable_ui: true)
-        model.start_operation(operation_name, disable_ui)
+      def self.undo_wrap(model, operation_name, disable_ui: true, transparent: false)
+        if transparent
+          model.start_operation(operation_name, disable_ui, false, true)
+        else
+          model.start_operation(operation_name, disable_ui)
+        end
         begin
           result = yield
           model.commit_operation
@@ -21,6 +71,8 @@ module JaneDoe
         rescue => e
           model.abort_operation
           puts "Open SketchUp Framework: Operation '#{operation_name}' failed: #{e.message}"
+          puts e.backtrace.join("\n") if e.backtrace
+          UI.messagebox("Operation '#{operation_name}' failed: #{e.message}")
           raise e
         end
       end
@@ -84,6 +136,40 @@ module JaneDoe
         entities
       end
 
+      # === GEOMETRY & BOUNDS HELPERS ===
+
+      def self.bounds_center(entity)
+        entity.bounds.center
+      end
+
+      def self.bounds_dimensions(entity)
+        b = entity.bounds
+        [b.width, b.height, b.depth]
+      end
+
+      # === UNIT & CONVERSION HELPERS ===
+
+      def self.to_inches(length_mm)
+        length_mm.to_f / 25.4
+      end
+
+      def self.to_mm(length_inches)
+        length_inches.to_f * 25.4
+      end
+
+      def self.format_area(area_sq_inches, unit: :sq_m)
+        case unit
+        when :sq_m, :sq_meters, "m2"
+          sq_m = area_sq_inches * 0.00064516
+          "#{sq_m.round(2)} m²"
+        when :sq_ft, :sq_feet, "ft2"
+          sq_ft = area_sq_inches / 144.0
+          "#{sq_ft.round(2)} sq ft"
+        else
+          "#{area_sq_inches.round(2)} sq in"
+        end
+      end
+
       # === INPUT DIALOG HELPERS ===
 
       def self.input_dialog(title:, prompts:, defaults: nil, lists: nil)
@@ -113,27 +199,23 @@ module JaneDoe
       # === CAPABILITY REGISTRY ===
 
       def self.registry_register(capability_id, version:, callable:, description: "")
-        $open_sketchup_registry ||= {}
-        $open_sketchup_registry[capability_id] = {
-          version: version,
-          description: description,
-          callable: callable,
-          registered_at: Time.now
-        }
+        OpenSketchUp::Registry.register(capability_id, version: version, callable: callable, description: description)
       end
 
       def self.registry_find(capability_id)
-        return nil unless defined?($open_sketchup_registry)
-        $open_sketchup_registry[capability_id]
+        OpenSketchUp::Registry.find(capability_id)
       end
 
       def self.registry_list
-        return {} unless defined?($open_sketchup_registry)
-        $open_sketchup_registry.dup
+        OpenSketchUp::Registry.list
       end
 
       def self.registry_available?(capability_id)
-        !registry_find(capability_id).nil?
+        OpenSketchUp::Registry.available?(capability_id)
+      end
+
+      def self.registry_call(capability_id, *args, **kwargs, &block)
+        OpenSketchUp::Registry.call(capability_id, *args, **kwargs, &block)
       end
 
       # === MENU HELPERS ===
@@ -160,7 +242,7 @@ module JaneDoe
           UI.messagebox("Please select at least one entity first.")
           return nil
         end
-        model.selection
+        model
       end
 
       # === ATTRIBUTE HELPERS ===

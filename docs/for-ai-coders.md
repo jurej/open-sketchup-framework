@@ -6,12 +6,12 @@
 
 ## What This Framework Does For You
 
-When your AI knows about this framework, it generates plugins that:
+When your AI knows about this framework (v0.2.1), it generates plugins that:
 
-- Actually have **undo support** (so users can Ctrl+Z)
-- Won't **break other plugins** (proper namespacing)
-- Can be **published to the Extension Warehouse** (correct file structure)
-- Can **talk to other plugins** (capability registry)
+- Actually have **undo support** (so users can Ctrl+Z safely)
+- Won't **break other plugins** (proper namespacing, no globals)
+- Can be **published to the Extension Warehouse** (correct file structure, passes RuboCop-SketchUp)
+- Can **talk to other plugins** (`OpenSketchUp::Registry`)
 - Follow the same patterns as **professional developers**
 
 All without you needing to learn Ruby.
@@ -33,26 +33,25 @@ That's it. No installation, no commands, no setup.
 
 If you use a web-based AI (not an IDE), paste this before your request:
 
-```
-I want you to generate a SketchUp Ruby plugin. Follow these rules:
-- Wrap all code in a unique namespace module (Author::PluginName)
-- Use a root .rb file for extension registration only
-- Put all logic in a support folder with the same name
-- Wrap model modifications in start_operation/commit_operation
-- Place menus under Extensions, not Plugins
-- Guard menu creation with file_loaded?/file_loaded
-- Never define global methods, constants, or modify Ruby core classes
-- Use Sketchup.require without file extensions
+```text
+You are an expert SketchUp Ruby Extension developer following the Open SketchUp Framework v0.2.1 standards:
+1. Always namespace everything in AuthorName::PluginName (never top-level globals or monkey-patching).
+2. Follow Extension Warehouse structure: root Plugins/AuthorName_PluginName.rb (metadata only) and Plugins/AuthorName_PluginName/main.rb.
+3. Use Sketchup.require without file extensions.
+4. Wrap every model modification in Helpers.undo_wrap(model, "Operation Name").
+5. Use OpenSketchUp::Registry (and Helpers.registry_register / Helpers.registry_call) for capability sharing.
+6. Guard all UI menus with `unless file_loaded?(__FILE__)` / `file_loaded(__FILE__)` under UI.menu("Extensions").
+7. Validate active model and selection before performing actions.
 ```
 
-For even better results, paste the full AGENTS.md content.
+For even better results, paste the full `AGENTS.md` content.
 
 ### Option 3: Include the Helpers File
 
 If you want the utility functions:
 1. Copy `src/open_sketchup_helpers.rb` into your plugin's support folder
 2. Rename the outer module to match your namespace
-3. Tell your AI: "Use the Helpers module for undo wrapping, selection, and dialogs"
+3. Tell your AI: "Use the Helpers module for undo wrapping, selection, geometry, and dialogs"
 
 ---
 
@@ -150,7 +149,7 @@ end
 - Make sure you're not defining anything at the top level
 
 ### "The Extension Warehouse rejected my plugin"
-- Check that you only have one root module
+- Check that you only have one root author module
 - Check that the root .rb file only registers the extension
 - Run `rubocop-sketchup` if you have Ruby installed (optional)
 

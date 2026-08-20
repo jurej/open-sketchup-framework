@@ -31,7 +31,7 @@ module AuthorName
     # Optional: Register a capability so other plugins can use your work
     # -----------------------------------------------------------------------
 
-    # Helpers.registry_register("my_capability_name",
+    # Helpers.registry_register("category.action.modifier",
     #   version: "1.0.0",
     #   description: "What this does. Args: ... Returns: ...",
     #   callable: method(:my_action)

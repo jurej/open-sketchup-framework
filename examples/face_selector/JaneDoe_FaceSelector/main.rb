@@ -39,6 +39,14 @@ module JaneDoe
       callable: method(:select_faces_by_area)
     )
 
+    # Also register with hierarchical taxonomy
+    Helpers.registry_register("select.faces.by_area",
+      version: "1.0.0",
+      description: "Selects faces whose area is within a given range (sq inches). " \
+                   "Args: min_area (Float), max_area (Float). Returns: Array of Face.",
+      callable: method(:select_faces_by_area)
+    )
+
     # -----------------------------------------------------------------------
     # Menu (only registered once)
     # -----------------------------------------------------------------------

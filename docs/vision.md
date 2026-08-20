@@ -33,8 +33,8 @@ Traditional approach (DANGEROUS in SketchUp):
   ❌ CONFLICT: Only one version can exist!
 
 Our approach (SAFE):
-  Plugin A contains → A::Helpers (copy of framework v0.1.0)
-  Plugin B contains → B::Helpers (copy of framework v0.1.0)
+  Plugin A contains → A::Helpers (copy of framework v0.2.0)
+  Plugin B contains → B::Helpers (copy of framework v0.2.0)
   ✅ Each lives in its own namespace, no conflicts
 ```
 
@@ -45,7 +45,7 @@ The framework has multiple "levels" — you can adopt as much or as little as yo
 | Level | What You Get | Effort |
 |-------|-------------|--------|
 | 0 | Just follow the naming/structure conventions | Read AGENTS.md |
-| 1 | Use the helper utilities (undo, selection, dialogs) | Copy one file |
+| 1 | Use the helper utilities (undo, selection, geometry, dialogs) | Copy one file |
 | 2 | Register capabilities in the registry | Add 3 lines of code |
 | 3 | Discover and use other plugins' capabilities | Add a registry lookup |
 
@@ -57,30 +57,37 @@ The framework has multiple "levels" — you can adopt as much or as little as yo
 
 A single Ruby file containing commonly-needed utilities:
 
-- **Undo wrapping** — the #1 thing plugins get wrong
+- **Undo wrapping** — the #1 thing plugins get wrong (`disable_ui`, `transparent`, backtrace logging, UI error messages)
 - **Entity retrieval** — type-safe collection with optional recursion
 - **Selection helpers** — filter, set, validate
+- **Geometry & Bounds helpers** — bounding box center and dimensions
+- **Unit helpers** — conversion between mm and inches, formatted area strings
 - **Input dialogs** — simplified API over `UI.inputbox`
 - **Material helpers** — create and apply colors/materials
 - **Validation** — pre-checks that show user-friendly errors
 - **Attribute helpers** — consistent get/set on entities
 
-These are deliberately basic and unopinionated. They wrap SketchUp's API in a safer, more convenient interface without changing its behavior.
+These are deliberately lightweight and unopinionated. They wrap SketchUp's API in a safer, more convenient interface without changing its behavior.
 
 ### Layer 2: Capability Registry
 
-A lightweight system for plugins to advertise what they can do:
+A lightweight system for plugins to advertise what they can do via a dedicated namespace singleton `OpenSketchUp::Registry`:
 
 ```ruby
-# The entire "infrastructure" is one global Hash:
-$open_sketchup_registry ||= {}
+# Clean module singleton accessible across extensions
+module OpenSketchUp
+  module Registry
+    # register, find, list, call, available?
+  end
+end
 ```
 
 Plugins register capabilities (a named function with typed arguments) and other plugins can discover and call them. Key design decisions:
 
+- **Warehouse Compliant**: Avoids `$global_variables` that trigger RuboCop-SketchUp warnings.
 - **First-load-wins**: If two plugins register the same capability, the first one loaded gets the slot. This is simple and predictable.
 - **Graceful degradation**: Plugins MUST work without the registry. It's an optimization, not a dependency.
-- **No version negotiation (v0.1)**: For now, any version satisfies a lookup. We'll add semver matching later if needed.
+- **Simple invocation**: Helper methods (`Helpers.registry_register`, `Helpers.registry_call`) make cross-plugin calls effortless.
 
 ### Layer 3: Conventions & Standards
 
@@ -89,7 +96,7 @@ Not code — just documented agreements:
 - Menu placement (always under Extensions)
 - File structure (root .rb + support folder)
 - Namespace pattern (Author::Plugin)
-- Capability naming taxonomy (verb_noun_by_qualifier)
+- Capability taxonomy (`select.*`, `geom.*`, `tag.*`, `material.*`, `export.*`)
 - Error handling patterns
 
 ### Layer 4: AI Integration (AGENTS.md)
@@ -102,21 +109,20 @@ A machine-readable context file that AI coding tools consume. When an AI tool re
 
 ### Capability Naming Convention
 
-Capabilities should follow a `verb_noun_by_qualifier` pattern:
+Capabilities follow a dot-notation taxonomy or legacy verb-noun pattern:
 
 ```
-select_faces_by_area
-select_edges_by_length
-color_faces_by_area
-color_faces_by_normal
-export_model_to_csv
-create_grid_from_dimensions
+select.faces.by_area
+select.edges.by_length
+material.color_faces.by_area
+geom.extrude.faces
+export.entities.csv
 ```
 
 ### Registration
 
 ```ruby
-Helpers.registry_register("select_faces_by_area",
+Helpers.registry_register("select.faces.by_area",
   version: "1.0.0",
   description: "Selects faces within an area range. Args: min (Float), max (Float). Returns: [Face]",
   callable: method(:select_faces_by_area)
@@ -126,32 +132,22 @@ Helpers.registry_register("select_faces_by_area",
 ### Discovery
 
 ```ruby
-cap = Helpers.registry_find("select_faces_by_area")
-if cap
-  faces = cap[:callable].call(100.0, 5000.0)
+if Helpers.registry_available?("select.faces.by_area")
+  faces = Helpers.registry_call("select.faces.by_area", 100.0, 5000.0)
 else
   # Fallback: do it ourselves
   faces = do_our_own_selection(100.0, 5000.0)
 end
 ```
 
-### Why a Global Variable?
-
-We use `$open_sketchup_registry` (a global) because:
-1. It must be accessible across different author namespaces
-2. It's the only thing in SketchUp's Ruby environment that persists across extensions
-3. It's a single Hash — minimal footprint
-4. It's initialized with `||=` so the first extension to touch it creates it
-
-The alternative — a module method on a known namespace — would itself be a "shared library" and have the same versioning problems we're trying to avoid.
-
 ---
 
 ## Future Roadmap
 
-### v0.2: Capability Categories
-- Group capabilities by category (selection, coloring, export, creation)
-- Allow listing capabilities by category
+### v0.2: Geometry & Units + Warehouse Registry (Current)
+- `OpenSketchUp::Registry` module singleton replacing `$globals`
+- Bounds, center, dimensions, unit conversions, and area formatting
+- Few-shot AI prompts and standard taxonomy
 
 ### v0.3: Event System
 - Plugins can emit events ("I just selected 50 faces")

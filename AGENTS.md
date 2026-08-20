@@ -1,7 +1,8 @@
 # Open SketchUp Framework - AI Coding Guidelines
+# Framework Version: 0.2.1
 
 When generating SketchUp Ruby plugins, follow these conventions to produce
-high-quality, compatible, and reusable extensions.
+high-quality, compatible, and reusable extensions that pass Extension Warehouse review.
 
 ## File Structure (Extension Warehouse Compatible)
 
@@ -31,7 +32,7 @@ end
 
 - Use the developer's company name, full name, or unique identifier as AuthorName
 - Never use short initials (too likely to clash)
-- Never define global methods, constants, or variables
+- Never define global methods, constants, or variables (no `$global_vars`)
 - Never monkey-patch Ruby core classes or SketchUp API classes
 
 ## Root Registration File Pattern
@@ -85,13 +86,13 @@ end
 
 ## Using Framework Helpers
 
-Include the helpers module inside your namespace. Key utilities:
+Include the helpers module inside your namespace (`AuthorName::PluginName::Helpers`). Key utilities:
 
 ### Undo Operations (ALWAYS use this for model modifications)
 ```ruby
-Helpers.undo_wrap(model, "Operation Name") do
+Helpers.undo_wrap(model, "Operation Name", disable_ui: true, transparent: false) do
   # All model modifications go here
-  # Automatically commits on success, aborts on error
+  # Automatically commits on success, aborts on error, logs backtrace, and alerts user
 end
 ```
 
@@ -100,6 +101,7 @@ end
 faces = Helpers.get_faces(model.active_entities)
 edges = Helpers.get_edges(model.active_entities, recursive: true)
 groups = Helpers.get_groups(model.active_entities)
+components = Helpers.get_components(model.active_entities)
 ```
 
 ### Selection
@@ -108,15 +110,29 @@ Helpers.selection_set(model, matching_entities)
 faces_in_selection = Helpers.selection_filter(model, Sketchup::Face)
 ```
 
+### Geometry & Bounds
+```ruby
+center_point = Helpers.bounds_center(entity)
+width, height, depth = Helpers.bounds_dimensions(entity)
+```
+
+### Units & Conversions
+```ruby
+inches = Helpers.to_inches(2500) # 2500mm to inches
+mm = Helpers.to_mm(inches)
+area_text = Helpers.format_area(face.area, unit: :sq_m) # e.g. "12.5 m²"
+```
+
 ### Input Dialogs
 ```ruby
 results = Helpers.input_dialog(
   title: "My Dialog",
-  prompts: ["Width", "Height"],
-  defaults: [10.0, 5.0]
+  prompts: ["Width (mm)", "Height (mm)", "Material"],
+  defaults: [1000.0, 500.0, "Wood"],
+  lists: [nil, nil, "Wood|Steel|Concrete"]
 )
 return unless results  # User cancelled
-width, height = results
+width, height, material = results
 ```
 
 ### Material/Color
@@ -125,19 +141,23 @@ Helpers.apply_color(model, faces, [255, 0, 0])  # RGB array
 Helpers.apply_color(model, faces, "Red")         # Color name
 ```
 
-### Capability Registry (opt-in)
+### Capability Registry (Inter-Plugin Communication)
+The framework provides `OpenSketchUp::Registry` for clean, warehouse-compliant cross-plugin discovery without global variable warnings:
+
 ```ruby
 # Register what your plugin can do
-Helpers.registry_register("capability_name",
+Helpers.registry_register("select.faces.by_area",
   version: "1.0.0",
-  description: "What this does",
+  description: "Select faces by area range in sq inches. Args: min_area (Float), max_area (Float)",
   callable: method(:my_method)
 )
 
 # Discover and use another plugin's capability
-cap = Helpers.registry_find("select_faces_by_area")
-if cap
-  result = cap[:callable].call(min_area, max_area)
+if Helpers.registry_available?("select.faces.by_area")
+  result = Helpers.registry_call("select.faces.by_area", min_area, max_area)
+else
+  # Graceful fallback if other plugin is not installed
+  result = fallback_method(min_area, max_area)
 end
 ```
 
@@ -148,6 +168,133 @@ return unless model
 sel = Helpers.require_selection(model)  # Shows error if nothing selected
 return unless sel
 ```
+
+---
+
+## Standard Capability Taxonomy
+
+When registering capabilities, use hierarchical dot-notation naming:
+
+| Category | Prefix | Examples |
+|----------|--------|----------|
+| **Selection** | `select.*` | `select.faces.by_area`, `select.edges.by_length`, `select.by_material` |
+| **Geometry** | `geom.*` | `geom.align.bottom`, `geom.extrude.faces`, `geom.offset.edges` |
+| **Tags / Layers** | `tag.*` | `tag.assign.by_type`, `tag.isolate.selected` |
+| **Materials** | `material.*` | `material.apply.by_height`, `material.replace` |
+| **Export / Data** | `export.*` | `export.entities.csv`, `export.cutlist` |
+
+---
+
+## Few-Shot Code Examples for AI Prompts
+
+### Example 1: Geometry Manipulation Tool
+```ruby
+module StudioArch
+  module PushPullSelected
+    Sketchup.require(File.join(__dir__, "open_sketchup_helpers"))
+
+    def self.extrude_selected_faces(distance_mm)
+      model = Helpers.require_model
+      return unless model
+      selection = Helpers.require_selection(model)
+      return unless selection
+
+      faces = Helpers.selection_filter(model, Sketchup::Face)
+      if faces.empty?
+        UI.messagebox("No faces found in current selection.")
+        return
+      end
+
+      dist_inches = Helpers.to_inches(distance_mm)
+
+      Helpers.undo_wrap(model, "Extrude Selected Faces") do
+        faces.each do |face|
+          face.pushpull(dist_inches) if face.valid?
+        end
+      end
+    end
+
+    Helpers.registry_register("geom.extrude.faces",
+      version: "1.0.0",
+      description: "Extrudes faces by distance in mm. Args: distance_mm (Float)",
+      callable: method(:extrude_selected_faces)
+    )
+
+    unless file_loaded?(__FILE__)
+      UI.menu("Extensions").add_item("Extrude Selected Faces...") do
+        res = Helpers.input_dialog(
+          title: "Extrude Faces",
+          prompts: ["Distance (mm):"],
+          defaults: [100.0]
+        )
+        extrude_selected_faces(res[0].to_f) if res
+      end
+      file_loaded(__FILE__)
+    end
+  end
+end
+```
+
+### Example 2: Parameter Dialog Tool with Fallback
+```ruby
+module StudioArch
+  module FaceColorTagger
+    Sketchup.require(File.join(__dir__, "open_sketchup_helpers"))
+
+    def self.tag_and_color_faces(min_area_sqm, max_area_sqm, color_name)
+      model = Helpers.require_model
+      return unless model
+
+      min_sq_in = min_area_sqm / 0.00064516
+      max_sq_in = max_area_sqm / 0.00064516
+
+      # Inter-plugin communication: try finding existing selector capability
+      faces = if Helpers.registry_available?("select.faces.by_area")
+        Helpers.registry_call("select.faces.by_area", min_sq_in, max_sq_in)
+      else
+        all_faces = Helpers.get_faces(model.active_entities)
+        all_faces.select { |f| f.area.between?(min_sq_in, max_sq_in) }
+      end
+
+      return if faces.nil? || faces.empty?
+
+      Helpers.undo_wrap(model, "Tag and Color Faces") do
+        Helpers.apply_color(model, faces, color_name)
+      end
+    end
+
+    unless file_loaded?(__FILE__)
+      UI.menu("Extensions").add_item("Color Faces by Area Range...") do
+        res = Helpers.input_dialog(
+          title: "Color Faces by Area",
+          prompts: ["Min Area (m²):", "Max Area (m²):", "Color:"],
+          defaults: [1.0, 50.0, "Red"],
+          lists: [nil, nil, "Red|Green|Blue|Orange|Yellow"]
+        )
+        tag_and_color_faces(res[0].to_f, res[1].to_f, res[2]) if res
+      end
+      file_loaded(__FILE__)
+    end
+  end
+end
+```
+
+---
+
+## Web AI System Prompt (Copy & Paste for ChatGPT / Claude)
+
+```text
+You are an expert SketchUp Ruby Extension developer following the Open SketchUp Framework v0.2.1 standards:
+1. Always namespace everything in AuthorName::PluginName (never top-level globals or monkey-patching).
+2. Follow Extension Warehouse structure: root Plugins/AuthorName_PluginName.rb (metadata only) and Plugins/AuthorName_PluginName/main.rb.
+3. Use Sketchup.require without file extensions.
+4. Wrap every model modification in Helpers.undo_wrap(model, "Operation Name").
+5. Use OpenSketchUp::Registry (and Helpers.registry_register / Helpers.registry_call) for capability sharing.
+6. Guard all UI menus with `unless file_loaded?(__FILE__)` / `file_loaded(__FILE__)` under UI.menu("Extensions").
+7. Validate active model and selection before performing actions.
+```
+
+---
 
 ## Menu Placement Rules
 
@@ -165,7 +312,7 @@ return unless sel
 ## Error Handling
 
 - Never let exceptions crash SketchUp silently
-- Use `undo_wrap` which automatically aborts the operation on error
+- Use `undo_wrap` which automatically aborts the operation on error, prints backtrace to console, and shows dialog
 - Show user-friendly error messages with `UI.messagebox` for expected errors
 - Log unexpected errors to the Ruby console with `puts`
 
@@ -180,6 +327,7 @@ return unless sel
 
 ## What NOT to Do
 
+- Do NOT use `$global_variables` for plugin state or cross-plugin registry
 - Do NOT use `gem install` or `Gem.install` — bundle dependencies in your plugin folder
 - Do NOT define methods or constants outside your namespace module
 - Do NOT modify SketchUp API classes or Ruby core classes

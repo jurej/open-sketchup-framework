@@ -9,7 +9,7 @@
 You've probably seen this:
 
 - Users installing AI-generated plugins that pollute the global namespace
-- Plugins that break yours because they redefine `Sketchup::Face` methods
+- Plugins that break yours because they redefine `Sketchup::Face` methods or use top-level `$globals`
 - 15 versions of "select faces by X" cluttering the Extensions menu
 - No undo support, no error handling, no `file_loaded?` guards
 - Users blaming YOUR plugin when a badly-written one crashes SketchUp
@@ -25,7 +25,7 @@ The AI vibe coding wave isn't going away. We can either:
 - **Not creating a shared runtime library** — we know that's dangerous in SketchUp
 - **Not requiring any changes to your existing plugins** — this is fully opt-in
 - **Not building a package manager** — SketchUp's environment doesn't support it
-- **Not competing with the Extension Warehouse** — we complement it
+- **Not competing with the Extension Warehouse** — we complement it and enforce compliance
 
 ---
 
@@ -36,7 +36,7 @@ The AI vibe coding wave isn't going away. We can either:
 The `AGENTS.md` file encodes best practices that you already follow:
 - Proper namespacing
 - Extension registration pattern
-- Undo wrapping
+- Undo wrapping with error handling
 - Menu placement under Extensions
 - `file_loaded?` guards
 
@@ -49,26 +49,28 @@ The helpers file gives AI tools correct implementations of:
 - Entity collection with type safety
 - Input dialog wrappers that handle cancellation
 - Selection management
+- Geometry bounds and unit conversions
 
 This means fewer broken plugins in the wild, fewer conflicts with yours.
 
 ### 3. A Lightweight Registry for Interoperability
 
-If you want your plugin's capabilities to be discoverable by others:
+If you want your plugin's capabilities to be discoverable by others, you can use the `OpenSketchUp::Registry` module singleton:
 
 ```ruby
-# Add this to your existing plugin (3 lines)
-$open_sketchup_registry ||= {}
-$open_sketchup_registry["your_capability_name"] = {
-  version: "2.3.0",
-  description: "What it does and what args it takes",
-  callable: method(:your_existing_method)
-}
+# If OpenSketchUp is defined or included via helpers / minimal snippet:
+if defined?(OpenSketchUp::Registry)
+  OpenSketchUp::Registry.register("select.faces.by_material",
+    version: "2.3.0",
+    description: "Selects all faces with a given material name. Args: material_name (String)",
+    callable: method(:your_select_method)
+  )
+end
 ```
 
 Now other plugins (including AI-generated ones) can discover and use your work instead of reimplementing it poorly.
 
-**You don't need to adopt the helpers file or change your code structure.** Just register your capabilities.
+**You don't need to adopt the full helpers file.** You can either copy the lightweight ~25-line registry module definition into your extension or wrap your registration in `defined?(OpenSketchUp::Registry)`.
 
 ---
 
@@ -78,8 +80,8 @@ Now other plugins (including AI-generated ones) can discover and use your work i
 
 1. **Core helpers review** — Are the utility implementations correct? Edge cases we missed?
 2. **Convention validation** — Do the AGENTS.md rules match real-world best practices?
-3. **Capability taxonomy** — What should the standard capability names be?
-4. **Registry design** — Is the global hash approach sufficient? What about priority, versioning?
+3. **Capability taxonomy** — Standardizing `select.*`, `geom.*`, `tag.*`, `material.*`, `export.*` namespaces.
+4. **Registry design** — Clean cross-plugin communication compliant with `rubocop-sketchup`.
 5. **Extension Warehouse compatibility** — Have we missed any requirements?
 
 ### Contributing Code
@@ -110,13 +112,14 @@ You don't need to restructure anything. Just optionally:
 Add to your existing plugin's initialization:
 
 ```ruby
-# Somewhere after your plugin is loaded
-$open_sketchup_registry ||= {}
-$open_sketchup_registry["select_faces_by_material"] = {
-  version: YOUR_VERSION,
-  description: "Selects all faces with a given material name. Args: material_name (String)",
-  callable: method(:your_select_method)
-}
+# Include the lightweight registry snippet or check if available
+if defined?(OpenSketchUp::Registry)
+  OpenSketchUp::Registry.register("select.faces.by_material",
+    version: YOUR_VERSION,
+    description: "Selects all faces with a given material name. Args: material_name (String)",
+    callable: method(:your_select_method)
+  )
+end
 ```
 
 ### Level 2: Consume Capabilities (Avoid Duplication)
@@ -124,12 +127,12 @@ $open_sketchup_registry["select_faces_by_material"] = {
 Before implementing something common, check if it's available:
 
 ```ruby
-if defined?($open_sketchup_registry) && $open_sketchup_registry["needed_capability"]
+if defined?(OpenSketchUp::Registry) && OpenSketchUp::Registry.available?("select.faces.by_material")
   # Use the existing implementation
-  $open_sketchup_registry["needed_capability"][:callable].call(args)
+  OpenSketchUp::Registry.call("select.faces.by_material", material_name)
 else
   # Your own implementation (fallback)
-  do_it_yourself(args)
+  do_it_yourself(material_name)
 end
 ```
 
@@ -143,15 +146,18 @@ end
 
 ## Technical Considerations
 
-### The Global Variable Question
+### The Registry Namespace Architecture
 
-Yes, `$open_sketchup_registry` is a global. Here's why it's acceptable:
+Instead of global variables (`$vars`) which trigger RuboCop warnings and Extension Warehouse automated flags, we use `OpenSketchUp::Registry`.
+Because Ruby constants / modules persist in the runtime across extensions, any extension requiring the helper file reopens `OpenSketchUp::Registry` without overwriting the existing `@registry` Hash or re-evaluating defined methods.
 
-1. It must be accessible across different author namespaces
-2. It's initialized with `||=` (safe for multiple plugins to touch)
-3. It's a simple Hash — O(1) lookup, minimal memory
-4. It's the only global we introduce (everything else is namespaced)
-5. Alternatives (a module at a known path) have worse versioning problems
+To satisfy `rubocop-sketchup`'s `ExtensionNamespace` cop in your extension repository, add `OpenSketchUp` to the exception list in `.rubocop.yml`:
+
+```yaml
+SketchupRequirements/ExtensionNamespace:
+  Exceptions:
+    - OpenSketchUp
+```
 
 ### Thread Safety
 
@@ -164,15 +170,6 @@ Plugins load in filesystem order. The registry uses first-come-first-served for 
 - It avoids complex priority systems
 - Plugins MUST work without their registry entry being the "winner"
 
-### Future: Versioned Capabilities
-
-We may add semver matching later:
-```ruby
-cap = Helpers.registry_find("select_faces_by_area", version: ">= 1.0.0")
-```
-
-But for v0.1, simple existence checks are sufficient.
-
 ---
 
 ## Questions for the Community
@@ -180,7 +177,7 @@ But for v0.1, simple existence checks are sufficient.
 We need your input on:
 
 1. **What belongs in the helpers?** What utilities do you copy between your own extensions?
-2. **Capability naming**: Should it be `select_faces_by_area` or `selection.faces.by_area` or something else?
+2. **Capability taxonomy**: Standardizing hierarchical dot-notation (`select.faces.by_area`, etc.).
 3. **Registry scope**: Should capabilities be per-model or global? (Currently global)
 4. **Error contract**: What should happen when a capability's `callable` raises an exception?
 5. **Deprecation**: How should we handle removing/replacing a capability?

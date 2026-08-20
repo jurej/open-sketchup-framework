@@ -1,0 +1,6 @@
+plugins:
+  - rubocop-sketchup
+
+SketchupRequirements/ExtensionNamespace:
+  Exceptions:
+    - OpenSketchUp

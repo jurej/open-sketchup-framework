@@ -1,7 +1,7 @@
 # Open SketchUp Framework - Helpers Module
-# Version: 0.1.0
+# Version: 0.2.1
 # License: MIT
-# Repository: https://github.com/nicenemo/open-sketchup-framework
+# Repository: https://github.com/jurej/open-sketchup-framework
 #
 # USAGE: Copy this file into your plugin's support folder and wrap it inside
 # your own namespace module. See examples/ for how to do this.
@@ -10,12 +10,66 @@
 # shared/global library — that causes version conflicts between plugins.
 
 # ===========================================================================
-# IMPORTANT: When using this file, replace AUTHOR_MODULE and PLUGIN_MODULE
+# TOP-LEVEL REGISTRY (SAFE SHARED NAMESPACE)
+# ===========================================================================
+module OpenSketchUp
+  module Registry
+    REGISTRY_VERSION = "0.2.1".freeze unless defined?(REGISTRY_VERSION)
+    @registry ||= {}
+
+    unless defined?(@methods_defined) && @methods_defined
+      @methods_defined = true
+
+      # Register a capability that this plugin provides.
+      def self.register(capability_id, version:, callable:, description: "")
+        @registry ||= {}
+        @registry[capability_id.to_s] = {
+          version: version,
+          description: description,
+          callable: callable,
+          registered_at: Time.now
+        }
+      end
+
+      # Find a registered capability by ID.
+      def self.find(capability_id)
+        @registry ||= {}
+        @registry[capability_id.to_s]
+      end
+
+      # List all registered capabilities as a Hash.
+      def self.list
+        @registry ||= {}
+        @registry.dup
+      end
+
+      # Check if a capability is registered.
+      def self.available?(capability_id)
+        !find(capability_id).nil?
+      end
+
+      # Invoke a registered capability directly.
+      def self.call(capability_id, *args, **kwargs, &block)
+        cap = find(capability_id)
+        raise ArgumentError, "OpenSketchUp::Registry: Capability '#{capability_id}' not found." unless cap
+
+        if kwargs.empty?
+          cap[:callable].call(*args, &block)
+        else
+          cap[:callable].call(*args, **kwargs, &block)
+        end
+      end
+    end
+  end
+end
+
+# ===========================================================================
+# IMPORTANT: When using this file in your plugin, replace OpenSketchUpHelpers
 # with your own namespace. For example:
 #
 #   module MyCompany
 #     module MyPlugin
-#       module OpenSketchUpHelpers
+#       module Helpers
 #         ... (paste contents here)
 #       end
 #     end
@@ -23,22 +77,27 @@
 # ===========================================================================
 
 module OpenSketchUpHelpers
-  VERSION = "0.1.0".freeze
+  VERSION = "0.2.1".freeze
 
   # =========================================================================
   # UNDO OPERATIONS
   # =========================================================================
 
   # Wraps a block in a proper SketchUp undo operation.
-  # Automatically commits on success, aborts on error.
+  # Automatically commits on success, aborts on error, logs backtrace,
+  # and shows a friendly error dialog to the user.
   #
   # Usage:
   #   OpenSketchUpHelpers.undo_wrap(model, "My Operation") do
   #     # ... modify the model ...
   #   end
   #
-  def self.undo_wrap(model, operation_name, disable_ui: true)
-    model.start_operation(operation_name, disable_ui)
+  def self.undo_wrap(model, operation_name, disable_ui: true, transparent: false)
+    if transparent
+      model.start_operation(operation_name, disable_ui, false, true)
+    else
+      model.start_operation(operation_name, disable_ui)
+    end
     begin
       result = yield
       model.commit_operation
@@ -46,6 +105,8 @@ module OpenSketchUpHelpers
     rescue => e
       model.abort_operation
       puts "Open SketchUp Framework: Operation '#{operation_name}' failed: #{e.message}"
+      puts e.backtrace.join("\n") if e.backtrace
+      UI.messagebox("Operation '#{operation_name}' failed: #{e.message}")
       raise e
     end
   end
@@ -130,6 +191,49 @@ module OpenSketchUpHelpers
   end
 
   # =========================================================================
+  # GEOMETRY & BOUNDS HELPERS
+  # =========================================================================
+
+  # Get the center point (Geom::Point3d) of an entity's bounding box.
+  def self.bounds_center(entity)
+    entity.bounds.center
+  end
+
+  # Get the dimensions [width, height, depth] of an entity's bounding box.
+  def self.bounds_dimensions(entity)
+    b = entity.bounds
+    [b.width, b.height, b.depth]
+  end
+
+  # =========================================================================
+  # UNIT & CONVERSION HELPERS
+  # =========================================================================
+
+  # Convert millimeters to inches (SketchUp internal units).
+  def self.to_inches(length_mm)
+    length_mm.to_f / 25.4
+  end
+
+  # Convert inches (SketchUp internal units) to millimeters.
+  def self.to_mm(length_inches)
+    length_inches.to_f * 25.4
+  end
+
+  # Format an area in square inches to a human-readable string (sq meters or sq feet).
+  def self.format_area(area_sq_inches, unit: :sq_m)
+    case unit
+    when :sq_m, :sq_meters, "m2"
+      sq_m = area_sq_inches * 0.00064516
+      "#{sq_m.round(2)} m²"
+    when :sq_ft, :sq_feet, "ft2"
+      sq_ft = area_sq_inches / 144.0
+      "#{sq_ft.round(2)} sq ft"
+    else
+      "#{area_sq_inches.round(2)} sq in"
+    end
+  end
+
+  # =========================================================================
   # INPUT DIALOG HELPERS
   # =========================================================================
 
@@ -178,59 +282,32 @@ module OpenSketchUpHelpers
   end
 
   # =========================================================================
-  # CAPABILITY REGISTRY
+  # CAPABILITY REGISTRY (DELEGATES TO OpenSketchUp::Registry)
   # =========================================================================
-  #
-  # A lightweight, opt-in system for plugins to advertise capabilities
-  # that other plugins can discover and use.
-  #
-  # The registry is a global Hash (the one controlled exception to
-  # "no global state"). Plugins that don't use the registry are unaffected.
-  #
 
   # Register a capability that this plugin provides.
-  #
-  # Usage:
-  #   OpenSketchUpHelpers.registry_register("select_faces_by_area",
-  #     version: "1.0.0",
-  #     description: "Selects faces within a given area range",
-  #     callable: method(:my_select_method)
-  #   )
-  #
   def self.registry_register(capability_id, version:, callable:, description: "")
-    $open_sketchup_registry ||= {}
-    $open_sketchup_registry[capability_id] = {
-      version: version,
-      description: description,
-      callable: callable,
-      registered_at: Time.now
-    }
+    OpenSketchUp::Registry.register(capability_id, version: version, callable: callable, description: description)
   end
 
   # Find a registered capability by ID.
-  # Returns the registration hash, or nil if not found.
-  #
-  # Usage:
-  #   cap = OpenSketchUpHelpers.registry_find("select_faces_by_area")
-  #   if cap
-  #     result = cap[:callable].call(100, 5000)
-  #   end
-  #
   def self.registry_find(capability_id)
-    return nil unless defined?($open_sketchup_registry)
-    $open_sketchup_registry[capability_id]
+    OpenSketchUp::Registry.find(capability_id)
   end
 
   # List all registered capabilities.
-  # Returns a Hash of { capability_id => registration_info }.
   def self.registry_list
-    return {} unless defined?($open_sketchup_registry)
-    $open_sketchup_registry.dup
+    OpenSketchUp::Registry.list
   end
 
   # Check if a capability is available.
   def self.registry_available?(capability_id)
-    !registry_find(capability_id).nil?
+    OpenSketchUp::Registry.available?(capability_id)
+  end
+
+  # Invoke a registered capability.
+  def self.registry_call(capability_id, *args, **kwargs, &block)
+    OpenSketchUp::Registry.call(capability_id, *args, **kwargs, &block)
   end
 
   # =========================================================================

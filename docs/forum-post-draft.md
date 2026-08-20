@@ -25,34 +25,33 @@ I don't think this is a people problem — it's a tooling problem. The AI tools 
 
 I've started a project called **Open SketchUp Framework** — a community-driven set of:
 
-1. **A small helper file** (~200 lines) with the utilities everyone needs: proper undo wrapping, selection helpers, input dialogs, entity retrieval
+1. **A small helper file** (~200 lines) with the utilities everyone needs: proper undo wrapping, selection helpers, geometry/bounds helpers, unit conversions, input dialogs, entity retrieval
 2. **An AGENTS.md file** that AI coding tools automatically read — so they generate code that follows best practices
-3. **A lightweight capability registry** so plugins can discover and reuse each other's features instead of duplicating them
+3. **A lightweight capability registry (`OpenSketchUp::Registry`)** so plugins can discover and reuse each other's features instead of duplicating them
 4. **Conventions and templates** for proper extension structure
 
 ### Key design decisions:
 
 - **Zero friction** — no CLI tools, no package managers, no complex setup
-- **Fully Warehouse-compatible** — passes rubocop-sketchup, proper namespacing, RBZ-ready
+- **Designed with Extension Warehouse requirements in mind** — proper namespacing, RBZ-ready, clean undo handling, and RuboCop configuration
 - **"Copy, don't link"** — each plugin copies the helpers into its own namespace (no version conflicts in the shared Ruby runtime)
 - **Opt-in everything** — your existing plugins continue working unchanged
 
 ### The cool part: Inter-plugin communication
 
-Plugins can optionally register capabilities:
+Plugins can optionally register capabilities using `OpenSketchUp::Registry`:
 
 ```ruby
-$open_sketchup_registry ||= {}
-$open_sketchup_registry["select_faces_by_area"] = {
+OpenSketchUp::Registry.register("select.faces.by_area",
   version: "1.0.0",
   callable: method(:my_select_method)
-}
+)
 ```
 
 Other plugins can discover and use them:
 ```ruby
-if cap = $open_sketchup_registry&.dig("select_faces_by_area")
-  faces = cap[:callable].call(100, 5000)
+if OpenSketchUp::Registry.available?("select.faces.by_area")
+  faces = OpenSketchUp::Registry.call("select.faces.by_area", 100, 5000)
 end
 ```
 
@@ -67,12 +66,12 @@ This means Plugin B doesn't need to reimplement what Plugin A already does well.
 
 ## Links
 
-- **GitHub**: [link to repo]
+- **GitHub**: [link to repo](https://github.com/jurej/open-sketchup-framework)
 - **README**: Full explanation with before/after code examples
 - **For AI coders**: `docs/for-ai-coders.md` — zero Ruby knowledge needed
 - **For experienced devs**: `docs/for-experienced-devs.md` — how to contribute and integrate
 
-This is v0.1 — a proposal and proof of concept. Nothing is set in stone. I'd love to hear what you think.
+This is v0.2.1 — a proposal and proof of concept. Nothing is set in stone. I'd love to hear what you think.
 
 ---
 

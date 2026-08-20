@@ -21,9 +21,9 @@ We're all building the same house, but everyone is making their own bricks from 
 
 Not a heavy framework. Not something you need to install with command-line tools. Just:
 
-1. **A small helper file** (~200 lines) with the utilities everyone needs — proper undo wrapping, selection filters, safe dialogs
-2. **A simple convention** for how plugins declare what they can do, so others can discover and reuse capabilities
-3. **An AI context file** that makes AI coding tools automatically generate better, compatible plugins
+1. **A small helper file** (~200 lines) with the utilities everyone needs — proper undo wrapping, selection filters, geometry helpers, safe dialogs
+2. **A simple convention** for how plugins declare what they can do, so others can discover and reuse capabilities via `OpenSketchUp::Registry`
+3. **An AI context file** (`AGENTS.md`) that makes AI coding tools automatically generate better, compatible plugins
 
 ### The Key Constraint: Zero Friction
 
@@ -31,7 +31,7 @@ We know the SketchUp community. Many plugin creators are architects, designers, 
 
 So this framework is designed to be:
 - **A single .rb file** that gets copied into your plugin (fully self-contained)
-- **Fully Extension Warehouse compatible** (proper namespacing, RBZ-ready)
+- **Fully Extension Warehouse compatible** (proper namespacing, passes `rubocop-sketchup`, RBZ-ready)
 - **AI-native** — your AI tool reads our conventions and generates conforming code automatically
 
 ---
@@ -55,30 +55,30 @@ UI.menu("Plugins").add_item("Select Large Faces") { select_large_faces }
 
 **Problems**: Global method, no undo support, hardcoded threshold, no input validation, menu in wrong place, can't be reused by other plugins.
 
-### After (using Open SketchUp Framework)
+### After (using Open SketchUp Framework v0.2.1)
 
 ```ruby
 module JohnDoe
   module FaceSelector
     # Framework helpers are namespaced inside YOUR module (no conflicts)
-    module Helpers
-      # ... (auto-included from Open SketchUp Framework)
-    end
+    Sketchup.require(File.join(__dir__, "open_sketchup_helpers"))
 
     def self.select_faces_by_area(min_area, max_area)
-      model = Sketchup.active_model
+      model = Helpers.require_model
+      return [] unless model
+
       Helpers.undo_wrap(model, "Select Faces by Area") do
         faces = Helpers.get_faces(model.active_entities)
         matches = faces.select { |f| f.area.between?(min_area, max_area) }
-        model.selection.clear
-        model.selection.add(matches)
+        Helpers.selection_set(model, matches)
         matches
       end
     end
 
     # Register capability so other plugins can discover and use it
-    Helpers.registry_register("select_faces_by_area",
+    Helpers.registry_register("select.faces.by_area",
       version: "1.0.0",
+      description: "Selects faces within an area range. Args: min_area (Float), max_area (Float)",
       callable: method(:select_faces_by_area)
     )
 
@@ -87,8 +87,8 @@ module JohnDoe
       UI.menu("Extensions").add_item("Select Faces by Area...") do
         results = Helpers.input_dialog(
           title: "Select Faces by Area",
-          prompts: ["Min Area (sq inches)", "Max Area (sq inches)"],
-          defaults: [100, 10000]
+          prompts: ["Min Area (sq in)", "Max Area (sq in)"],
+          defaults: [100.0, 10000.0]
         )
         select_faces_by_area(results[0].to_f, results[1].to_f) if results
       end
@@ -99,6 +99,23 @@ end
 ```
 
 **Better**: Properly namespaced, undo-safe, reusable, discoverable by other plugins, correct menu placement, Extension Warehouse compatible.
+
+---
+
+## AI Prompt / System Instruction (For Web LLMs)
+
+If using web-based AI tools (ChatGPT, Claude, Gemini), paste this snippet to enforce framework conventions:
+
+```text
+You are an expert SketchUp Ruby Extension developer following the Open SketchUp Framework v0.2.1 standards:
+1. Always namespace everything in AuthorName::PluginName (never top-level globals or monkey-patching).
+2. Follow Extension Warehouse structure: root Plugins/AuthorName_PluginName.rb (metadata only) and Plugins/AuthorName_PluginName/main.rb.
+3. Use Sketchup.require without file extensions.
+4. Wrap every model modification in Helpers.undo_wrap(model, "Operation Name").
+5. Use OpenSketchUp::Registry (and Helpers.registry_register / Helpers.registry_call) for capability sharing.
+6. Guard all UI menus with `unless file_loaded?(__FILE__)` / `file_loaded(__FILE__)` under UI.menu("Extensions").
+7. Validate active model and selection before performing actions.
+```
 
 ---
 
@@ -133,6 +150,7 @@ open-sketchup-framework/
 ├── README.md                      # You are here
 ├── CONTRIBUTING.md                # How to get involved
 ├── AGENTS.md                      # AI context file (drop into your project)
+├── .rubocop.yml                   # RuboCop config with OpenSketchUp exemption
 ├── src/
 │   └── open_sketchup_helpers.rb   # The helper file (copy into your plugin)
 ├── examples/
@@ -151,9 +169,9 @@ open-sketchup-framework/
 ## Design Principles
 
 1. **Zero friction** — No CLI tools, no package managers, no complex setup
-2. **Warehouse compatible** — Passes rubocop-sketchup, proper namespacing, RBZ-ready
+2. **Warehouse designed** — Respects Extension Warehouse requirements (proper namespacing, RBZ-ready, rubocop-sketchup compatible with OpenSketchUp exception)
 3. **Inline, not shared** — Each plugin copies the helpers into its own namespace (no version conflicts)
-4. **Opt-in registry** — Plugins can optionally register capabilities for others to discover
+4. **Opt-in registry** — Plugins can optionally register capabilities for others to discover via `OpenSketchUp::Registry`
 5. **AI-native** — Conventions designed to be consumed by AI coding tools
 6. **Community-governed** — Everyone can propose helpers, conventions, and capabilities
 
@@ -172,13 +190,23 @@ Our solution: the helper code is designed to be **copied into each plugin's name
 
 ### The Capability Registry
 
-The one exception to "no shared state" is a lightweight global registry — a simple Ruby Hash:
+For cross-plugin discovery, the framework uses a clean module singleton `OpenSketchUp::Registry` instead of global variables, satisfying rubocop-sketchup and Extension Warehouse criteria:
 
 ```ruby
-$open_sketchup_registry ||= {}
+# Register capability
+Helpers.registry_register("select.faces.by_area",
+  version: "1.0.0",
+  description: "Selects faces by area",
+  callable: method(:select_faces_by_area)
+)
+
+# Discover and use
+if Helpers.registry_available?("select.faces.by_area")
+  faces = Helpers.registry_call("select.faces.by_area", min_area, max_area)
+end
 ```
 
-Plugins can optionally register what they provide, and other plugins can discover and use those capabilities. If the registry doesn't exist (because no framework-compatible plugins are loaded), plugins gracefully fall back to their own implementation.
+Plugins can optionally register what they provide, and other plugins can discover and use those capabilities. If a capability isn't registered, plugins gracefully fall back to their own implementation.
 
 This is fully optional — your plugin works fine without it.
 
@@ -186,7 +214,7 @@ This is fully optional — your plugin works fine without it.
 
 ## Current Status
 
-**This project is in the proposal stage.** We're looking for:
+**Framework Version: v0.2.1.** We're looking for:
 
 - **Feedback** on the approach — does this solve problems you actually have?
 - **Ideas** for what helpers should be in the core file
