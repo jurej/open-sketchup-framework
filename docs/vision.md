@@ -33,8 +33,8 @@ Traditional approach (DANGEROUS in SketchUp):
   ❌ CONFLICT: Only one version can exist!
 
 Our approach (SAFE):
-  Plugin A contains → A::Helpers (copy of framework v0.2.0)
-  Plugin B contains → B::Helpers (copy of framework v0.2.0)
+  Plugin A contains → A::Helpers (copy of framework v0.2.1)
+  Plugin B contains → B::Helpers (copy of framework v0.2.1)
   ✅ Each lives in its own namespace, no conflicts
 ```
 
@@ -84,7 +84,7 @@ end
 
 Plugins register capabilities (a named function with typed arguments) and other plugins can discover and call them. Key design decisions:
 
-- **Warehouse Compliant**: Avoids `$global_variables` that trigger RuboCop-SketchUp warnings.
+- **RuboCop-aware registry**: Avoids `$global_variables` that trigger RuboCop-SketchUp warnings. The shared `OpenSketchUp` namespace should be added to the `SketchupRequirements/ExtensionNamespace` exception list in your local `.rubocop.yml` (see the repo's `.rubocop.yml`).
 - **First-load-wins**: If two plugins register the same capability, the first one loaded gets the slot. This is simple and predictable.
 - **Graceful degradation**: Plugins MUST work without the registry. It's an optimization, not a dependency.
 - **Simple invocation**: Helper methods (`Helpers.registry_register`, `Helpers.registry_call`) make cross-plugin calls effortless.

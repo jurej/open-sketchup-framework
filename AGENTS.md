@@ -2,7 +2,7 @@
 # Framework Version: 0.2.1
 
 When generating SketchUp Ruby plugins, follow these conventions to produce
-high-quality, compatible, and reusable extensions that pass Extension Warehouse review.
+high-quality, compatible, and reusable extensions designed for Extension Warehouse review.
 
 ## File Structure (Extension Warehouse Compatible)
 
@@ -142,7 +142,7 @@ Helpers.apply_color(model, faces, "Red")         # Color name
 ```
 
 ### Capability Registry (Inter-Plugin Communication)
-The framework provides `OpenSketchUp::Registry` for clean, warehouse-compliant cross-plugin discovery without global variable warnings:
+The framework provides `OpenSketchUp::Registry` for clean, rubocop-sketchup-aware cross-plugin discovery without global variable warnings (add `OpenSketchUp` to your `.rubocop.yml` `ExtensionNamespace` exceptions):
 
 ```ruby
 # Register what your plugin can do

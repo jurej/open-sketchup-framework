@@ -31,7 +31,7 @@ We know the SketchUp community. Many plugin creators are architects, designers, 
 
 So this framework is designed to be:
 - **A single .rb file** that gets copied into your plugin (fully self-contained)
-- **Fully Extension Warehouse compatible** (proper namespacing, passes `rubocop-sketchup`, RBZ-ready)
+- **Designed for Extension Warehouse** (proper namespacing, RBZ-ready, rubocop-sketchup compatible with the `OpenSketchUp` namespace exception)
 - **AI-native** — your AI tool reads our conventions and generates conforming code automatically
 
 ---
@@ -190,7 +190,7 @@ Our solution: the helper code is designed to be **copied into each plugin's name
 
 ### The Capability Registry
 
-For cross-plugin discovery, the framework uses a clean module singleton `OpenSketchUp::Registry` instead of global variables, satisfying rubocop-sketchup and Extension Warehouse criteria:
+For cross-plugin discovery, the framework uses a clean module singleton `OpenSketchUp::Registry` instead of global variables. This is rubocop-sketchup compatible when the `OpenSketchUp` namespace is added to the `ExtensionNamespace` exception list (see `.rubocop.yml`), and it aligns with Extension Warehouse best practices:
 
 ```ruby
 # Register capability

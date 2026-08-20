@@ -10,7 +10,7 @@ When your AI knows about this framework (v0.2.1), it generates plugins that:
 
 - Actually have **undo support** (so users can Ctrl+Z safely)
 - Won't **break other plugins** (proper namespacing, no globals)
-- Can be **published to the Extension Warehouse** (correct file structure, passes RuboCop-SketchUp)
+- Can be **published to the Extension Warehouse** (correct file structure, designed for RuboCop-SketchUp with the `OpenSketchUp` exception)
 - Can **talk to other plugins** (`OpenSketchUp::Registry`)
 - Follow the same patterns as **professional developers**
 
