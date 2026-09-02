@@ -32,20 +32,28 @@ module JaneDoe
     # Register capability so other plugins can discover and use this
     # -----------------------------------------------------------------------
 
-    Helpers.registry_register("select_faces_by_area",
-      version: "1.0.0",
-      description: "Selects faces whose area is within a given range (sq inches). " \
-                   "Args: min_area (Float), max_area (Float). Returns: Array of Face.",
-      callable: method(:select_faces_by_area)
-    )
+    def self.register_capabilities
+      return true if @capabilities_registered
+      return false unless defined?(OpenSketchUp::Registry)
 
-    # Also register with hierarchical taxonomy
-    Helpers.registry_register("select.faces.by_area",
-      version: "1.0.0",
-      description: "Selects faces whose area is within a given range (sq inches). " \
-                   "Args: min_area (Float), max_area (Float). Returns: Array of Face.",
-      callable: method(:select_faces_by_area)
-    )
+      Helpers.registry_register("select_faces_by_area",
+        version: "1.0.0",
+        description: "Selects faces whose area is within a given range (sq inches). " \
+                     "Args: min_area (Float), max_area (Float). Returns: Array of Face.",
+        callable: method(:select_faces_by_area)
+      )
+
+      Helpers.registry_register("select.faces.by_area",
+        version: "1.0.0",
+        description: "Selects faces whose area is within a given range (sq inches). " \
+                     "Args: min_area (Float), max_area (Float). Returns: Array of Face.",
+        callable: method(:select_faces_by_area)
+      )
+      @capabilities_registered = true
+    end
+
+    register_capabilities
+    UI.start_timer(0, false) { register_capabilities } unless @capabilities_registered
 
     # -----------------------------------------------------------------------
     # Menu (only registered once)

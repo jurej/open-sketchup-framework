@@ -111,19 +111,28 @@ module BobSmith
     # Register our own capability
     # -----------------------------------------------------------------------
 
-    Helpers.registry_register("color_faces_by_area",
-      version: "1.0.0",
-      description: "Colors faces by area using a blue/green/red gradient. " \
-                   "Args: min_area (Float), max_area (Float).",
-      callable: method(:color_faces_by_area)
-    )
+    def self.register_capabilities
+      return true if @capabilities_registered
+      return false unless defined?(OpenSketchUp::Registry)
 
-    Helpers.registry_register("material.color_faces.by_area",
-      version: "1.0.0",
-      description: "Colors faces by area using a blue/green/red gradient. " \
-                   "Args: min_area (Float), max_area (Float).",
-      callable: method(:color_faces_by_area)
-    )
+      Helpers.registry_register("color_faces_by_area",
+        version: "1.0.0",
+        description: "Colors faces by area using a blue/green/red gradient. " \
+                     "Args: min_area (Float), max_area (Float).",
+        callable: method(:color_faces_by_area)
+      )
+
+      Helpers.registry_register("material.color_faces.by_area",
+        version: "1.0.0",
+        description: "Colors faces by area using a blue/green/red gradient. " \
+                     "Args: min_area (Float), max_area (Float).",
+        callable: method(:color_faces_by_area)
+      )
+      @capabilities_registered = true
+    end
+
+    register_capabilities
+    UI.start_timer(0, false) { register_capabilities } unless @capabilities_registered
 
     # -----------------------------------------------------------------------
     # Menu

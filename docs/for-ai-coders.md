@@ -10,8 +10,8 @@ When your AI knows about this framework (v0.2.1), it generates plugins that:
 
 - Actually have **undo support** (so users can Ctrl+Z safely)
 - Won't **break other plugins** (proper namespacing, no globals)
-- Can be **published to the Extension Warehouse** (correct file structure, designed for RuboCop-SketchUp with the `OpenSketchUp` exception)
-- Can **talk to other plugins** (`OpenSketchUp::Registry`)
+- Can be **published to the Extension Warehouse** (correct file structure and a single author namespace)
+- Can optionally **talk to other plugins** through the separately installed Open SketchUp Registry extension
 - Follow the same patterns as **professional developers**
 
 All without you needing to learn Ruby.
@@ -39,7 +39,7 @@ You are an expert SketchUp Ruby Extension developer following the Open SketchUp 
 2. Follow Extension Warehouse structure: root Plugins/AuthorName_PluginName.rb (metadata only) and Plugins/AuthorName_PluginName/main.rb.
 3. Use Sketchup.require without file extensions.
 4. Wrap every model modification in Helpers.undo_wrap(model, "Operation Name").
-5. Use OpenSketchUp::Registry (and Helpers.registry_register / Helpers.registry_call) for capability sharing.
+5. Optionally use Helpers.registry_register / Helpers.registry_call when the separate Open SketchUp Registry extension is available; never define or reopen OpenSketchUp in another extension.
 6. Guard all UI menus with `unless file_loaded?(__FILE__)` / `file_loaded(__FILE__)` under UI.menu("Extensions").
 7. Validate active model and selection before performing actions.
 ```
@@ -161,7 +161,7 @@ end
 No. Your AI handles the Ruby. You just describe what you want.
 
 **Q: Do I need to install anything?**
-No. Just drop AGENTS.md into your project folder and your AI reads it.
+No for standalone plugins. Install the optional Open SketchUp Registry extension only if you want cross-plugin capability discovery.
 
 **Q: What if my AI ignores the conventions?**
 Paste the relevant section of AGENTS.md directly into your prompt, or say "Follow the Open SketchUp Framework conventions."

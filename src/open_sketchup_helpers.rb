@@ -10,60 +10,6 @@
 # shared/global library — that causes version conflicts between plugins.
 
 # ===========================================================================
-# TOP-LEVEL REGISTRY (SAFE SHARED NAMESPACE)
-# ===========================================================================
-module OpenSketchUp
-  module Registry
-    REGISTRY_VERSION = "0.2.1".freeze unless defined?(REGISTRY_VERSION)
-    @registry ||= {}
-
-    unless defined?(@methods_defined) && @methods_defined
-      @methods_defined = true
-
-      # Register a capability that this plugin provides.
-      def self.register(capability_id, version:, callable:, description: "")
-        @registry ||= {}
-        @registry[capability_id.to_s] = {
-          version: version,
-          description: description,
-          callable: callable,
-          registered_at: Time.now
-        }
-      end
-
-      # Find a registered capability by ID.
-      def self.find(capability_id)
-        @registry ||= {}
-        @registry[capability_id.to_s]
-      end
-
-      # List all registered capabilities as a Hash.
-      def self.list
-        @registry ||= {}
-        @registry.dup
-      end
-
-      # Check if a capability is registered.
-      def self.available?(capability_id)
-        !find(capability_id).nil?
-      end
-
-      # Invoke a registered capability directly.
-      def self.call(capability_id, *args, **kwargs, &block)
-        cap = find(capability_id)
-        raise ArgumentError, "OpenSketchUp::Registry: Capability '#{capability_id}' not found." unless cap
-
-        if kwargs.empty?
-          cap[:callable].call(*args, &block)
-        else
-          cap[:callable].call(*args, **kwargs, &block)
-        end
-      end
-    end
-  end
-end
-
-# ===========================================================================
 # IMPORTANT: When using this file in your plugin, replace OpenSketchUpHelpers
 # with your own namespace. For example:
 #
@@ -287,26 +233,34 @@ module OpenSketchUpHelpers
 
   # Register a capability that this plugin provides.
   def self.registry_register(capability_id, version:, callable:, description: "")
+    return nil unless defined?(OpenSketchUp::Registry)
+
     OpenSketchUp::Registry.register(capability_id, version: version, callable: callable, description: description)
   end
 
   # Find a registered capability by ID.
   def self.registry_find(capability_id)
+    return nil unless defined?(OpenSketchUp::Registry)
+
     OpenSketchUp::Registry.find(capability_id)
   end
 
   # List all registered capabilities.
   def self.registry_list
+    return {} unless defined?(OpenSketchUp::Registry)
+
     OpenSketchUp::Registry.list
   end
 
   # Check if a capability is available.
   def self.registry_available?(capability_id)
-    OpenSketchUp::Registry.available?(capability_id)
+    defined?(OpenSketchUp::Registry) && OpenSketchUp::Registry.available?(capability_id)
   end
 
   # Invoke a registered capability.
   def self.registry_call(capability_id, *args, **kwargs, &block)
+    raise LoadError, "Open SketchUp Registry extension is not available." unless defined?(OpenSketchUp::Registry)
+
     OpenSketchUp::Registry.call(capability_id, *args, **kwargs, &block)
   end
 

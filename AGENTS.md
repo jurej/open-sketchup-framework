@@ -142,15 +142,24 @@ Helpers.apply_color(model, faces, "Red")         # Color name
 ```
 
 ### Capability Registry (Inter-Plugin Communication)
-The framework provides `OpenSketchUp::Registry` for clean, rubocop-sketchup-aware cross-plugin discovery without global variable warnings (add `OpenSketchUp` to your `.rubocop.yml` `ExtensionNamespace` exceptions):
+The optional Open SketchUp Registry extension provides `OpenSketchUp::Registry` for cross-plugin discovery. Generated plugins must never define or reopen `OpenSketchUp`; use the helper adapters only when the separate registry extension is available, and always preserve a local fallback:
 
 ```ruby
-# Register what your plugin can do
-Helpers.registry_register("select.faces.by_area",
-  version: "1.0.0",
-  description: "Select faces by area range in sq inches. Args: min_area (Float), max_area (Float)",
-  callable: method(:my_method)
-)
+# Register what your plugin can do without depending on extension load order
+def self.register_capabilities
+  return true if @capabilities_registered
+  return false unless defined?(OpenSketchUp::Registry)
+
+  Helpers.registry_register("select.faces.by_area",
+    version: "1.0.0",
+    description: "Select faces by area range in sq inches. Args: min_area (Float), max_area (Float)",
+    callable: method(:my_method)
+  )
+  @capabilities_registered = true
+end
+
+register_capabilities
+UI.start_timer(0, false) { register_capabilities } unless @capabilities_registered
 
 # Discover and use another plugin's capability
 if Helpers.registry_available?("select.faces.by_area")
@@ -214,11 +223,20 @@ module StudioArch
       end
     end
 
-    Helpers.registry_register("geom.extrude.faces",
-      version: "1.0.0",
-      description: "Extrudes faces by distance in mm. Args: distance_mm (Float)",
-      callable: method(:extrude_selected_faces)
-    )
+    def self.register_capabilities
+      return true if @capabilities_registered
+      return false unless defined?(OpenSketchUp::Registry)
+
+      Helpers.registry_register("geom.extrude.faces",
+        version: "1.0.0",
+        description: "Extrudes faces by distance in mm. Args: distance_mm (Float)",
+        callable: method(:extrude_selected_faces)
+      )
+      @capabilities_registered = true
+    end
+
+    register_capabilities
+    UI.start_timer(0, false) { register_capabilities } unless @capabilities_registered
 
     unless file_loaded?(__FILE__)
       UI.menu("Extensions").add_item("Extrude Selected Faces...") do
@@ -289,7 +307,7 @@ You are an expert SketchUp Ruby Extension developer following the Open SketchUp 
 2. Follow Extension Warehouse structure: root Plugins/AuthorName_PluginName.rb (metadata only) and Plugins/AuthorName_PluginName/main.rb.
 3. Use Sketchup.require without file extensions.
 4. Wrap every model modification in Helpers.undo_wrap(model, "Operation Name").
-5. Use OpenSketchUp::Registry (and Helpers.registry_register / Helpers.registry_call) for capability sharing.
+5. Optionally use Helpers.registry_register / Helpers.registry_call when the separate Open SketchUp Registry extension is available; never define or reopen OpenSketchUp in another extension.
 6. Guard all UI menus with `unless file_loaded?(__FILE__)` / `file_loaded(__FILE__)` under UI.menu("Extensions").
 7. Validate active model and selection before performing actions.
 ```

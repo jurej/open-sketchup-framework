@@ -27,7 +27,7 @@ I've started a project called **Open SketchUp Framework** — a community-driven
 
 1. **A small helper file** (~200 lines) with the utilities everyone needs: proper undo wrapping, selection helpers, geometry/bounds helpers, unit conversions, input dialogs, entity retrieval
 2. **An AGENTS.md file** that AI coding tools automatically read — so they generate code that follows best practices
-3. **A lightweight capability registry (`OpenSketchUp::Registry`)** so plugins can discover and reuse each other's features instead of duplicating them
+3. **A lightweight optional registry extension (`OpenSketchUp::Registry`)** so plugins can discover and reuse each other's features without defining a shared namespace inside every plugin
 4. **Conventions and templates** for proper extension structure
 
 ### Key design decisions:
@@ -39,13 +39,15 @@ I've started a project called **Open SketchUp Framework** — a community-driven
 
 ### The cool part: Inter-plugin communication
 
-Plugins can optionally register capabilities using `OpenSketchUp::Registry`:
+Plugins can optionally register capabilities when the separate Open SketchUp Registry extension is installed. Each plugin keeps only its own author namespace and remains fully functional without the registry:
 
 ```ruby
-OpenSketchUp::Registry.register("select.faces.by_area",
-  version: "1.0.0",
-  callable: method(:my_select_method)
-)
+if defined?(OpenSketchUp::Registry)
+  OpenSketchUp::Registry.register("select.faces.by_area",
+    version: "1.0.0",
+    callable: method(:my_select_method)
+  )
+end
 ```
 
 Other plugins can discover and use them:

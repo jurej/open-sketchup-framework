@@ -31,11 +31,20 @@ module AuthorName
     # Optional: Register a capability so other plugins can use your work
     # -----------------------------------------------------------------------
 
-    # Helpers.registry_register("category.action.modifier",
-    #   version: "1.0.0",
-    #   description: "What this does. Args: ... Returns: ...",
-    #   callable: method(:my_action)
-    # )
+    # def self.register_capabilities
+    #   return true if @capabilities_registered
+    #   return false unless defined?(OpenSketchUp::Registry)
+    #
+    #   Helpers.registry_register("category.action.modifier",
+    #     version: "1.0.0",
+    #     description: "What this does. Args: ... Returns: ...",
+    #     callable: method(:my_action)
+    #   )
+    #   @capabilities_registered = true
+    # end
+    #
+    # register_capabilities
+    # UI.start_timer(0, false) { register_capabilities } unless @capabilities_registered
 
     # -----------------------------------------------------------------------
     # Menu registration (only once)

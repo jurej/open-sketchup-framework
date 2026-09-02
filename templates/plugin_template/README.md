@@ -11,7 +11,8 @@ This is a ready-to-use template for creating a new SketchUp plugin using the Ope
    - Replace `AuthorName` and `PluginName` inside the files with your own module names
 3. Copy `src/open_sketchup_helpers.rb` into your support folder and wrap it in your namespace
 4. Add your logic to `main.rb`
-5. Place the root .rb file and support folder in SketchUp's Plugins/ folder
+5. If you use capability sharing, reference the separately installed Open SketchUp Registry extension conditionally; never copy or define `OpenSketchUp` in this plugin
+6. Place the root .rb file and support folder in SketchUp's Plugins/ folder
 
 ## Or, Just Tell Your AI
 

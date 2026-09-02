@@ -22,7 +22,7 @@ We're all building the same house, but everyone is making their own bricks from 
 Not a heavy framework. Not something you need to install with command-line tools. Just:
 
 1. **A small helper file** (~200 lines) with the utilities everyone needs — proper undo wrapping, selection filters, geometry helpers, safe dialogs
-2. **A simple convention** for how plugins declare what they can do, so others can discover and reuse capabilities via `OpenSketchUp::Registry`
+2. **An optional registry extension** through which plugins can declare what they do, so others can discover and reuse capabilities without defining a shared namespace themselves
 3. **An AI context file** (`AGENTS.md`) that makes AI coding tools automatically generate better, compatible plugins
 
 ### The Key Constraint: Zero Friction
@@ -31,7 +31,7 @@ We know the SketchUp community. Many plugin creators are architects, designers, 
 
 So this framework is designed to be:
 - **A single .rb file** that gets copied into your plugin (fully self-contained)
-- **Designed for Extension Warehouse** (proper namespacing, RBZ-ready, rubocop-sketchup compatible with the `OpenSketchUp` namespace exception)
+- **Designed for Extension Warehouse** (proper namespacing, RBZ-ready, and no shared namespace exceptions in generated plugins)
 - **AI-native** — your AI tool reads our conventions and generates conforming code automatically
 
 ---
@@ -75,12 +75,21 @@ module JohnDoe
       end
     end
 
-    # Register capability so other plugins can discover and use it
-    Helpers.registry_register("select.faces.by_area",
-      version: "1.0.0",
-      description: "Selects faces within an area range. Args: min_area (Float), max_area (Float)",
-      callable: method(:select_faces_by_area)
-    )
+    # Register only when the optional registry extension is available
+    def self.register_capabilities
+      return true if @capabilities_registered
+      return false unless defined?(OpenSketchUp::Registry)
+
+      Helpers.registry_register("select.faces.by_area",
+        version: "1.0.0",
+        description: "Selects faces within an area range. Args: min_area (Float), max_area (Float)",
+        callable: method(:select_faces_by_area)
+      )
+      @capabilities_registered = true
+    end
+
+    register_capabilities
+    UI.start_timer(0, false) { register_capabilities } unless @capabilities_registered
 
     # Proper menu placement
     unless file_loaded?(__FILE__)
@@ -112,7 +121,7 @@ You are an expert SketchUp Ruby Extension developer following the Open SketchUp 
 2. Follow Extension Warehouse structure: root Plugins/AuthorName_PluginName.rb (metadata only) and Plugins/AuthorName_PluginName/main.rb.
 3. Use Sketchup.require without file extensions.
 4. Wrap every model modification in Helpers.undo_wrap(model, "Operation Name").
-5. Use OpenSketchUp::Registry (and Helpers.registry_register / Helpers.registry_call) for capability sharing.
+5. Optionally use Helpers.registry_register / Helpers.registry_call when the separate Open SketchUp Registry extension is available; never define or reopen OpenSketchUp in another extension.
 6. Guard all UI menus with `unless file_loaded?(__FILE__)` / `file_loaded(__FILE__)` under UI.menu("Extensions").
 7. Validate active model and selection before performing actions.
 ```
@@ -150,9 +159,10 @@ open-sketchup-framework/
 ├── README.md                      # You are here
 ├── CONTRIBUTING.md                # How to get involved
 ├── AGENTS.md                      # AI context file (drop into your project)
-├── .rubocop.yml                   # RuboCop config with OpenSketchUp exemption
+├── .rubocop.yml                   # RuboCop-SketchUp configuration
 ├── src/
 │   └── open_sketchup_helpers.rb   # The helper file (copy into your plugin)
+├── registry_extension/            # Separately packaged optional registry extension
 ├── examples/
 │   ├── face_selector/             # Complete example: Select Faces by Area
 │   └── face_colorizer/            # Complete example: uses registry to find selector
@@ -169,9 +179,9 @@ open-sketchup-framework/
 ## Design Principles
 
 1. **Zero friction** — No CLI tools, no package managers, no complex setup
-2. **Warehouse designed** — Respects Extension Warehouse requirements (proper namespacing, RBZ-ready, rubocop-sketchup compatible with OpenSketchUp exception)
-3. **Inline, not shared** — Each plugin copies the helpers into its own namespace (no version conflicts)
-4. **Opt-in registry** — Plugins can optionally register capabilities for others to discover via `OpenSketchUp::Registry`
+2. **Warehouse designed** — Respects Extension Warehouse requirements (proper namespacing, RBZ-ready, no namespace suppression required)
+3. **Inline helpers** — Each plugin copies the helpers into its own namespace (no helper version conflicts)
+4. **Opt-in registry** — A separately installed extension owns `OpenSketchUp::Registry`; generated plugins only reference it when available
 5. **AI-native** — Conventions designed to be consumed by AI coding tools
 6. **Community-governed** — Everyone can propose helpers, conventions, and capabilities
 
@@ -190,10 +200,10 @@ Our solution: the helper code is designed to be **copied into each plugin's name
 
 ### The Capability Registry
 
-For cross-plugin discovery, the framework uses a clean module singleton `OpenSketchUp::Registry` instead of global variables. This is rubocop-sketchup compatible when the `OpenSketchUp` namespace is added to the `ExtensionNamespace` exception list (see `.rubocop.yml`), and it aligns with Extension Warehouse best practices:
+For cross-plugin discovery, the separately packaged Open SketchUp Registry extension owns the `OpenSketchUp::Registry` module singleton. Generated plugins never define or reopen that namespace; they use optional helper adapters only when the registry is installed and enabled:
 
 ```ruby
-# Register capability
+# Register inside the load-order-safe register_capabilities method shown above
 Helpers.registry_register("select.faces.by_area",
   version: "1.0.0",
   description: "Selects faces by area",
@@ -208,7 +218,7 @@ end
 
 Plugins can optionally register what they provide, and other plugins can discover and use those capabilities. If a capability isn't registered, plugins gracefully fall back to their own implementation.
 
-This is fully optional — your plugin works fine without it.
+This is fully optional — plugins must preserve a local fallback and work when the separate registry extension is absent or disabled. Providers retry registration once after extension loading to avoid depending on load order.
 
 ---
 

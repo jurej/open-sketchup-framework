@@ -55,22 +55,28 @@ This means fewer broken plugins in the wild, fewer conflicts with yours.
 
 ### 3. A Lightweight Registry for Interoperability
 
-If you want your plugin's capabilities to be discoverable by others, you can use the `OpenSketchUp::Registry` module singleton:
+If you want your plugin's capabilities to be discoverable by others, use the separately installed Open SketchUp Registry extension without defining or reopening its namespace:
 
 ```ruby
-# If OpenSketchUp is defined or included via helpers / minimal snippet:
-if defined?(OpenSketchUp::Registry)
+def self.register_capabilities
+  return true if @capabilities_registered
+  return false unless defined?(OpenSketchUp::Registry)
+
   OpenSketchUp::Registry.register("select.faces.by_material",
     version: "2.3.0",
     description: "Selects all faces with a given material name. Args: material_name (String)",
     callable: method(:your_select_method)
   )
+  @capabilities_registered = true
 end
+
+register_capabilities
+UI.start_timer(0, false) { register_capabilities } unless @capabilities_registered
 ```
 
-Now other plugins (including AI-generated ones) can discover and use your work instead of reimplementing it poorly.
+Now other plugins (including AI-generated ones) can discover and use your work instead of reimplementing it poorly. Your plugin must retain a local fallback and remain fully functional when the registry extension is absent or disabled.
 
-**You don't need to adopt the full helpers file.** You can either copy the lightweight ~25-line registry module definition into your extension or wrap your registration in `defined?(OpenSketchUp::Registry)`.
+**Do not copy the registry module definition into your extension.** Only the dedicated registry extension owns `OpenSketchUp`; other extensions may reference it conditionally.
 
 ---
 
@@ -109,18 +115,7 @@ You don't need to restructure anything. Just optionally:
 
 ### Level 1: Register Capabilities (Minimal Change)
 
-Add to your existing plugin's initialization:
-
-```ruby
-# Include the lightweight registry snippet or check if available
-if defined?(OpenSketchUp::Registry)
-  OpenSketchUp::Registry.register("select.faces.by_material",
-    version: YOUR_VERSION,
-    description: "Selects all faces with a given material name. Args: material_name (String)",
-    callable: method(:your_select_method)
-  )
-end
-```
+Add the load-order-safe `register_capabilities` pattern above to your existing plugin. It checks for the optional registry, registers at most once, and retries after extension loading without defining a second top-level namespace.
 
 ### Level 2: Consume Capabilities (Avoid Duplication)
 
@@ -148,16 +143,7 @@ end
 
 ### The Registry Namespace Architecture
 
-Instead of global variables (`$vars`) which trigger RuboCop warnings and Extension Warehouse automated flags, we use `OpenSketchUp::Registry`.
-Because Ruby constants / modules persist in the runtime across extensions, any extension requiring the helper file reopens `OpenSketchUp::Registry` without overwriting the existing `@registry` Hash or re-evaluating defined methods.
-
-To satisfy `rubocop-sketchup`'s `ExtensionNamespace` cop in your extension repository, add `OpenSketchUp` to the exception list in `.rubocop.yml`:
-
-```yaml
-SketchupRequirements/ExtensionNamespace:
-  Exceptions:
-    - OpenSketchUp
-```
+Instead of global variables (`$vars`) or a shared namespace copied into every plugin, one separately packaged extension owns `OpenSketchUp::Registry`. Generated and third-party plugins only reference that API conditionally and continue to define exactly one author-owned top-level namespace. No `ExtensionNamespace` exception is required.
 
 ### Thread Safety
 
@@ -165,10 +151,7 @@ SketchUp's Ruby runs single-threaded for API operations. The registry doesn't ne
 
 ### Load Order
 
-Plugins load in filesystem order. The registry uses first-come-first-served for capability slots. This is intentional:
-- It's predictable
-- It avoids complex priority systems
-- Plugins MUST work without their registry entry being the "winner"
+A provider can load before the registry extension. Providers therefore attempt idempotent registration immediately and retry once with `UI.start_timer(0, false)` after normal extension loading. Registering an existing capability ID replaces the previous entry; plugins must not depend on being the winning provider and must preserve local fallback behavior.
 
 ---
 

@@ -71,22 +71,14 @@ These are deliberately lightweight and unopinionated. They wrap SketchUp's API i
 
 ### Layer 2: Capability Registry
 
-A lightweight system for plugins to advertise what they can do via a dedicated namespace singleton `OpenSketchUp::Registry`:
-
-```ruby
-# Clean module singleton accessible across extensions
-module OpenSketchUp
-  module Registry
-    # register, find, list, call, available?
-  end
-end
-```
+A lightweight, separately packaged extension owns the dedicated namespace singleton `OpenSketchUp::Registry`. Generated plugins never define or reopen this namespace; they only reference it when the registry extension is installed and enabled.
 
 Plugins register capabilities (a named function with typed arguments) and other plugins can discover and call them. Key design decisions:
 
-- **RuboCop-aware registry**: Avoids `$global_variables` that trigger RuboCop-SketchUp warnings. The shared `OpenSketchUp` namespace should be added to the `SketchupRequirements/ExtensionNamespace` exception list in your local `.rubocop.yml` (see the repo's `.rubocop.yml`).
-- **First-load-wins**: If two plugins register the same capability, the first one loaded gets the slot. This is simple and predictable.
+- **Single namespace owner**: Only the registry extension defines `OpenSketchUp`; generated plugins retain their own single author namespace without RuboCop exceptions.
+- **Latest registration wins**: Registering an existing capability ID replaces its metadata and callable, preserving the current API behavior.
 - **Graceful degradation**: Plugins MUST work without the registry. It's an optimization, not a dependency.
+- **Load-order safe**: Providers attempt registration immediately and retry once after extension loading.
 - **Simple invocation**: Helper methods (`Helpers.registry_register`, `Helpers.registry_call`) make cross-plugin calls effortless.
 
 ### Layer 3: Conventions & Standards
@@ -122,11 +114,20 @@ export.entities.csv
 ### Registration
 
 ```ruby
-Helpers.registry_register("select.faces.by_area",
-  version: "1.0.0",
-  description: "Selects faces within an area range. Args: min (Float), max (Float). Returns: [Face]",
-  callable: method(:select_faces_by_area)
-)
+def self.register_capabilities
+  return true if @capabilities_registered
+  return false unless defined?(OpenSketchUp::Registry)
+
+  Helpers.registry_register("select.faces.by_area",
+    version: "1.0.0",
+    description: "Selects faces within an area range. Args: min (Float), max (Float). Returns: [Face]",
+    callable: method(:select_faces_by_area)
+  )
+  @capabilities_registered = true
+end
+
+register_capabilities
+UI.start_timer(0, false) { register_capabilities } unless @capabilities_registered
 ```
 
 ### Discovery
@@ -145,7 +146,7 @@ end
 ## Future Roadmap
 
 ### v0.2: Geometry & Units + Warehouse Registry (Current)
-- `OpenSketchUp::Registry` module singleton replacing `$globals`
+- Optional Open SketchUp Registry extension replacing `$globals` without adding a second namespace to generated plugins
 - Bounds, center, dimensions, unit conversions, and area formatting
 - Few-shot AI prompts and standard taxonomy
 
