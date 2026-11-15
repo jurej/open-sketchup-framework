@@ -542,7 +542,9 @@ module BobSmith
           registry_flush_pending
           OpenSketchUp::Registry.state_delete(namespace, key)
         else
-          local_state.fetch(namespace, {}).delete(key.to_s)
+          ns = local_state[namespace]
+          ns&.delete(key.to_s)
+          local_state.delete(namespace) if ns&.empty?
         end
       end
 

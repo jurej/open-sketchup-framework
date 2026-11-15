@@ -242,6 +242,47 @@ Helpers.registry_on("material.faces_colored") { |payload| refresh_takeoff(payloa
 
 This is fully optional — plugins must preserve a local fallback and work when the separate registry extension is absent or disabled. `Helpers.registry_when_ready` retries the registration handshake until the registry appears, even if it is enabled mid-session via Extension Manager.
 
+### Known Host Bug: The Incremental GC Crash (SketchUp 2026)
+
+SketchUp 2026 embeds MRI Ruby 3.2.2 with incremental GC. While incremental
+marking is mid-flight, almost any allocation can abort the entire VM:
+
+```
+[BUG] object allocation during garbage collection phase
+```
+
+The dying call is typically a write-barrier resurrection
+(`rb_ary_resurrect` → `rb_wb_protected_newobj_of`) — object references pinned
+on the machine stack by SketchUp's C++ embedding get resurrected mid-mark.
+It is nondeterministic (it depends on where GC happens to be when your code
+runs), fires during plugin loading in particular because allocation pressure
+keeps marking almost constantly in progress, and it is **not a rescuable
+Ruby exception** — it is a BugSplat.
+
+Known trigger patterns to avoid in your plugin:
+
+- **`ObjectSpace.each_object` with allocation inside the block** — even
+  `array[i] = x` stores, `File.basename`, or SketchUp API getters that return
+  strings. Entering `each_object` while marking is in progress also forces
+  the pending marks to finish and can crash on its own.
+- **`GC.start` / `GC.disable` "as a safety measure"** — both force
+  in-progress marking to complete and hit the same assert. Counterproductive.
+- **Heavy allocation inside startup-time `UI.start_timer` / observer
+  callbacks** — rarer, but observed in the wild.
+
+If you must scan `ObjectSpace`, the safe pattern is: gate on
+`GC.latest_gc_info(:state) == :none`, allocate your result array *before* the
+check, write into preallocated slots inside the block (zero allocation → GC
+cannot start mid-iteration), and do all matching on the plain array
+afterwards. For startup work, retry on a short `UI.start_timer` until the GC
+reports idle. `ObjectSpace._id2ref(id)` is always safe — no iteration.
+
+If you hit this in production, please report it to Trimble (SketchUp
+Developer Forum / BugSplat): mention the `[BUG]` line, the embedded Ruby
+version (`3.2.2 x64-mswin64_140`), the resurrect call path above, and your
+trigger context. Several incremental-GC resurrection bugs were fixed upstream
+after this patch level, so an embedded-Ruby update may resolve it.
+
 ---
 
 ## Current Status

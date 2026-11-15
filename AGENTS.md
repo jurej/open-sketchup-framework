@@ -441,6 +441,12 @@ LLMs repeatedly generate these specific bugs — check for them:
   developing, and expect redefinition warnings.
 - **Material names**: `model.materials[name]` returns nil for missing
   materials — always `add` before assigning (or use `Helpers.apply_color`).
+- **`ObjectSpace.each_object` can crash the whole VM** (SketchUp 2026):
+  allocating anything inside the block while incremental GC is mid-marking
+  aborts with `[BUG] object allocation during garbage collection phase`.
+  Prefer `ObjectSpace._id2ref`; if you must scan, gate on
+  `GC.latest_gc_info(:state) == :none` and allocate nothing inside the block.
+  Never call `GC.start`/`GC.disable` to work around it — that makes it worse.
 
 ## Code Style
 
@@ -467,3 +473,4 @@ LLMs repeatedly generate these specific bugs — check for them:
 - Do NOT define positional-argument capability contracts — use keyword arguments
 - Do NOT register capabilities that mutate selection under `query.*` — queries must be pure
 - Do NOT wrap `model.selection` changes in `undo_wrap` — selection is not undoable
+- Do NOT allocate inside `ObjectSpace.each_object` blocks or call `GC.start`/`GC.disable` to manage GC — both can abort the SketchUp VM mid-marking

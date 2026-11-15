@@ -161,16 +161,22 @@ module OpenSketchUp
     end
 
     def self.state_get(namespace, key, default: nil)
-      @state[namespace.to_s].fetch(key.to_s, default)
+      # fetch (not @state[ns]) so reads don't leave empty-namespace residue
+      @state.fetch(namespace.to_s, {}).fetch(key.to_s, default)
     end
 
     # All keys under one namespace (a copy).
     def self.state_slice(namespace)
-      @state[namespace.to_s].dup
+      @state.fetch(namespace.to_s, {}).dup
     end
 
     def self.state_delete(namespace, key)
-      @state[namespace.to_s].delete(key.to_s)
+      ns = @state.fetch(namespace.to_s, nil)
+      return nil unless ns
+
+      removed = ns.delete(key.to_s)
+      @state.delete(namespace.to_s) if ns.empty?
+      removed
     end
 
     def self.state_clear(namespace)
