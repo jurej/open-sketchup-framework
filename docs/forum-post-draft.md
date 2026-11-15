@@ -42,20 +42,24 @@ I've started a project called **Open SketchUp Framework** — a community-driven
 Plugins can optionally register capabilities when the separate Open SketchUp Registry extension is installed. Each plugin keeps only its own author namespace and remains fully functional without the registry:
 
 ```ruby
-if defined?(OpenSketchUp::Registry)
-  OpenSketchUp::Registry.register("select.faces.by_area",
-    version: "1.0.0",
-    callable: method(:my_select_method)
-  )
-end
+Helpers.registry_register("query.faces.by_area",
+  version: "1.0.0",
+  parameters: { min_area: "Float (sq in)", max_area: "Float (sq in)" },
+  callable: method(:my_query_method)
+)
 ```
 
 Other plugins can discover and use them:
 ```ruby
-if OpenSketchUp::Registry.available?("select.faces.by_area")
-  faces = OpenSketchUp::Registry.call("select.faces.by_area", 100, 5000)
+if Helpers.registry_available?("query.faces.by_area")
+  faces = Helpers.registry_call("query.faces.by_area", min_area: 100, max_area: 5000)
 end
 ```
+
+And the registry is more than a lookup table — it's a middleware bus: pub/sub events
+(delivered only after transactions commit), namespaced shared state, coordinated
+undo depth so one user action = one clean Ctrl+Z across plugins, and a shared
+HtmlDialog panel host.
 
 This means Plugin B doesn't need to reimplement what Plugin A already does well.
 
@@ -73,7 +77,7 @@ This means Plugin B doesn't need to reimplement what Plugin A already does well.
 - **For AI coders**: `docs/for-ai-coders.md` — zero Ruby knowledge needed
 - **For experienced devs**: `docs/for-experienced-devs.md` — how to contribute and integrate
 
-This is v0.2.1 — a proposal and proof of concept. Nothing is set in stone. I'd love to hear what you think.
+This is v0.3.0 — a proposal and proof of concept. Nothing is set in stone. I'd love to hear what you think.
 
 ---
 

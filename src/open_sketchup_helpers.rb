@@ -1,5 +1,5 @@
 # Open SketchUp Framework - Helpers Module
-# Version: 0.2.1
+# Version: 0.3.0
 # License: MIT
 # Repository: https://github.com/jurej/open-sketchup-framework
 #
@@ -23,7 +23,7 @@
 # ===========================================================================
 
 module OpenSketchUpHelpers
-  VERSION = "0.2.1".freeze
+  VERSION = "0.3.0".freeze
 
   # =========================================================================
   # UNDO OPERATIONS
@@ -33,29 +33,122 @@ module OpenSketchUpHelpers
   # Automatically commits on success, aborts on error, logs backtrace,
   # and shows a friendly error dialog to the user.
   #
+  # Re-entrant & coordinated: if ANY framework-conforming plugin already has
+  # an operation open on this model, this yields to the existing transaction
+  # instead of nesting model.start_operation (which would commit or corrupt
+  # the outer one). Depth is tracked on the shared OpenSketchUp::Registry
+  # when available, otherwise in a per-plugin local counter.
+  #
+  # NOTE: Prefer `next` over `return` inside the block — a `return` unwinds
+  # past the commit below; undo_wrap detects this and commits in `ensure`,
+  # but `next` keeps the flow obvious.
+  #
   # Usage:
   #   OpenSketchUpHelpers.undo_wrap(model, "My Operation") do
   #     # ... modify the model ...
   #   end
   #
   def self.undo_wrap(model, operation_name, disable_ui: true, transparent: false)
-    if transparent
-      model.start_operation(operation_name, disable_ui, false, true)
-    else
-      model.start_operation(operation_name, disable_ui)
+    tracker = operation_tracker
+
+    if tracker.operation_depth(model) > 0
+      tracker.operation_enter(model)
+      begin
+        return yield
+      ensure
+        tracker.operation_leave(model)
+      end
     end
+
+    model.start_operation(operation_name, disable_ui, false, transparent)
+    tracker.operation_enter(model)
+    finished = false
     begin
       result = yield
       model.commit_operation
+      tracker.operation_commit(model)
+      finished = true
       result
     rescue => e
-      model.abort_operation
+      begin
+        model.abort_operation
+      rescue
+      end
+      tracker.operation_abort(model)
+      finished = true
       puts "Open SketchUp Framework: Operation '#{operation_name}' failed: #{e.message}"
       puts e.backtrace.join("\n") if e.backtrace
       UI.messagebox("Operation '#{operation_name}' failed: #{e.message}")
       raise e
+    ensure
+      # A `return`/`break` inside the block unwinds past the commit above.
+      # Close the operation properly instead of leaking it open.
+      unless finished
+        begin
+          if $!
+            model.abort_operation
+            tracker.operation_abort(model)
+          else
+            model.commit_operation
+            tracker.operation_commit(model)
+          end
+        rescue
+        end
+      end
     end
   end
+
+  # --- Transaction depth tracking -----------------------------------------
+  # These mirror the OpenSketchUp::Registry API so `operation_tracker` can
+  # treat either object polymorphically. Call undo_wrap, not these directly.
+
+  def self.operation_tracker
+    if defined?(OpenSketchUp::Registry)
+      OpenSketchUp::Registry
+    else
+      self
+    end
+  end
+
+  def self.operation_depth(model)
+    local_operation_depths[model]
+  end
+
+  def self.operation_open?(model)
+    operation_depth(model) > 0
+  end
+
+  def self.operation_enter(model)
+    local_operation_depths[model] += 1
+  end
+
+  def self.operation_leave(model)
+    decrement_local_operation(model)
+  end
+
+  def self.operation_commit(model)
+    decrement_local_operation(model)
+  end
+
+  def self.operation_abort(model)
+    decrement_local_operation(model)
+  end
+
+  def self.local_operation_depths
+    @local_operation_depths ||= Hash.new(0)
+  end
+  private_class_method :local_operation_depths
+
+  def self.decrement_local_operation(model)
+    depths = local_operation_depths
+    remaining = depths[model] - 1
+    if remaining <= 0
+      depths.delete(model)
+    else
+      depths[model] = remaining
+    end
+  end
+  private_class_method :decrement_local_operation
 
   # =========================================================================
   # ENTITY HELPERS
@@ -119,6 +212,8 @@ module OpenSketchUpHelpers
   # =========================================================================
   # SELECTION HELPERS
   # =========================================================================
+  # NOTE: Selection is view state, not model data. Changing it does NOT need
+  # to be wrapped in undo_wrap — doing so adds a junk entry to Edit > Undo.
 
   # Filter the current selection by entity type.
   #
@@ -156,16 +251,19 @@ module OpenSketchUpHelpers
   # =========================================================================
 
   # Convert millimeters to inches (SketchUp internal units).
+  # Returns a plain Float — safe to pass to any SketchUp API method that
+  # takes a Length (Float and Length are interchangeable).
   def self.to_inches(length_mm)
     length_mm.to_f / 25.4
   end
 
-  # Convert inches (SketchUp internal units) to millimeters.
+  # Convert inches (SketchUp internal units) to millimeters. Returns a Float.
   def self.to_mm(length_inches)
     length_inches.to_f * 25.4
   end
 
   # Format an area in square inches to a human-readable string (sq meters or sq feet).
+  # NOTE: face.area is ALWAYS in square inches (Float), regardless of model units.
   def self.format_area(area_sq_inches, unit: :sq_m)
     case unit
     when :sq_m, :sq_meters, "m2"
@@ -184,7 +282,8 @@ module OpenSketchUpHelpers
   # =========================================================================
 
   # Show an input dialog with a simpler API than UI.inputbox.
-  # Returns an array of values, or nil if the user cancelled.
+  # Returns an array of STRING values (convert with .to_f / .to_i), or nil
+  # if the user cancelled.
   #
   # Usage:
   #   results = OpenSketchUpHelpers.input_dialog(
@@ -201,6 +300,35 @@ module OpenSketchUpHelpers
     result == false ? nil : result
   end
 
+  # Show an HTML dialog (SketchUp 2017+). Prefer this over UI.inputbox for
+  # anything beyond a few text fields, and NEVER use the deprecated
+  # UI::WebDialog. `block` receives arguments sent from JS via
+  # `sketchup.osf_callback(arg1, arg2, ...)`. Returns the dialog.
+  #
+  # Usage:
+  #   dialog = OpenSketchUpHelpers.html_dialog(
+  #     title: "My Panel",
+  #     html: "<button onclick='sketchup.osf_callback(42)'>Go</button>"
+  #   ) { |value| do_something(value) }
+  #
+  def self.html_dialog(title:, html:, width: 420, height: 360, preferences_key: nil, &block)
+    dialog = UI::HtmlDialog.new(
+      dialog_title: title,
+      preferences_key: preferences_key || "OSF_#{title}",
+      scrollable: true,
+      resizable: true,
+      width: width,
+      height: height,
+      style: UI::HtmlDialog::STYLE_DIALOG
+    )
+    if block
+      dialog.add_action_callback("osf_callback") { |_, *args| block.call(*args) }
+    end
+    dialog.set_html(html)
+    dialog.show
+    dialog
+  end
+
   # =========================================================================
   # MATERIAL HELPERS
   # =========================================================================
@@ -214,7 +342,7 @@ module OpenSketchUpHelpers
   #
   def self.apply_color(model, entities, color, material_name: nil)
     color = Sketchup::Color.new(*color) if color.is_a?(Array)
-    material_name ||= "OSF_#{color.to_a[0..2].join('_')}"
+    material_name ||= default_material_name(color)
 
     material = model.materials[material_name]
     unless material
@@ -227,26 +355,58 @@ module OpenSketchUpHelpers
     material
   end
 
-  # =========================================================================
-  # CAPABILITY REGISTRY (DELEGATES TO OpenSketchUp::Registry)
-  # =========================================================================
+  def self.default_material_name(color)
+    if color.is_a?(Sketchup::Color)
+      "OSF_#{color.to_a[0..2].join('_')}"
+    else
+      "OSF_#{color.to_s.gsub(/[^a-zA-Z0-9]+/, '_')}"
+    end
+  end
+  private_class_method :default_material_name
 
-  # Register a capability that this plugin provides.
-  def self.registry_register(capability_id, version:, callable:, description: "")
+  # =========================================================================
+  # MIDDLEWARE BUS (DELEGATES TO OpenSketchUp::Registry)
+  # =========================================================================
+  # The optional Open SketchUp Registry extension provides shared services:
+  # capabilities (RPC), events (pub/sub), shared state, transaction depth,
+  # and a shared panel host. Every adapter degrades gracefully (or falls
+  # back locally) when the registry extension is absent or disabled.
+
+  # --- Capabilities (service registry) ------------------------------------
+
+  # Register a capability that this plugin provides. Multiple plugins may
+  # provide the same capability_id; `priority` decides the default provider
+  # (ties: most recently registered wins). `parameters` documents the
+  # keyword-argument contract for callers (including AI agents).
+  def self.registry_register(capability_id, version:, callable:, description: "",
+                             provider: nil, priority: 0, parameters: nil)
+    registry_flush_pending
     return nil unless defined?(OpenSketchUp::Registry)
 
-    OpenSketchUp::Registry.register(capability_id, version: version, callable: callable, description: description)
+    OpenSketchUp::Registry.register(capability_id,
+      version: version, callable: callable, description: description,
+      provider: provider, priority: priority, parameters: parameters)
   end
 
-  # Find a registered capability by ID.
-  def self.registry_find(capability_id)
+  # Find a registered capability (effective provider, or a specific one).
+  def self.registry_find(capability_id, provider: nil)
+    registry_flush_pending
     return nil unless defined?(OpenSketchUp::Registry)
 
-    OpenSketchUp::Registry.find(capability_id)
+    OpenSketchUp::Registry.find(capability_id, provider: provider)
   end
 
-  # List all registered capabilities.
+  # All providers registered for a capability, keyed by provider id.
+  def self.registry_providers(capability_id)
+    registry_flush_pending
+    return {} unless defined?(OpenSketchUp::Registry)
+
+    OpenSketchUp::Registry.providers(capability_id)
+  end
+
+  # List all registered capabilities (effective providers).
   def self.registry_list
+    registry_flush_pending
     return {} unless defined?(OpenSketchUp::Registry)
 
     OpenSketchUp::Registry.list
@@ -254,14 +414,202 @@ module OpenSketchUpHelpers
 
   # Check if a capability is available.
   def self.registry_available?(capability_id)
+    registry_flush_pending
     defined?(OpenSketchUp::Registry) && OpenSketchUp::Registry.available?(capability_id)
   end
 
-  # Invoke a registered capability.
+  # Invoke a registered capability. Pass `provider: "Some::Namespace"` to
+  # select a specific provider when several are registered.
   def self.registry_call(capability_id, *args, **kwargs, &block)
+    registry_flush_pending
     raise LoadError, "Open SketchUp Registry extension is not available." unless defined?(OpenSketchUp::Registry)
 
     OpenSketchUp::Registry.call(capability_id, *args, **kwargs, &block)
+  end
+
+  # Introspect a capability's contract (provider, version, parameters,
+  # description) — what AI agents should consult before hardcoding an ID.
+  def self.registry_describe(capability_id, provider: nil)
+    registry_flush_pending
+    return nil unless defined?(OpenSketchUp::Registry)
+
+    OpenSketchUp::Registry.describe(capability_id, provider: provider)
+  end
+
+  # Snapshot of the whole bus: all capabilities+providers, event topics,
+  # state namespaces, and panels.
+  def self.registry_catalog
+    registry_flush_pending
+    return {} unless defined?(OpenSketchUp::Registry)
+
+    OpenSketchUp::Registry.catalog
+  end
+
+  # --- Load-order handshake ------------------------------------------------
+  # The registry may load after this plugin (alphabetical order) or be
+  # enabled mid-session via Extension Manager. Register a callback that runs
+  # once the registry appears. The callback should return true/false to
+  # signal success; it is retried a few times via UI timers, whenever any
+  # registry_* adapter is used, and on app lifecycle events.
+  #
+  # Usage:
+  #   register_capabilities
+  #   Helpers.registry_when_ready { register_capabilities } unless @capabilities_registered
+  #
+  REGISTRY_RETRY_DELAYS = [0, 0.5, 2, 5].freeze
+
+  def self.registry_when_ready(&block)
+    (@registry_pending ||= []) << block
+    registry_flush_pending
+    registry_start_watcher
+    nil
+  end
+
+  def self.registry_flush_pending
+    return unless defined?(OpenSketchUp::Registry)
+
+    pending, @registry_pending = @registry_pending, []
+    pending&.each { |callback| (@registry_pending ||= []) << callback unless callback.call }
+    nil
+  end
+
+  def self.registry_start_watcher
+    return if @registry_watcher_started
+    @registry_watcher_started = true
+    helpers = self
+
+    REGISTRY_RETRY_DELAYS.each do |delay|
+      UI.start_timer(delay, false) { helpers.registry_flush_pending }
+    end
+
+    # Covers the registry being enabled long after startup.
+    observer = Class.new(Sketchup::AppObserver) do
+      define_method(:expectsStartupModelNotifications) { true }
+      define_method(:onNewModel) { |*| helpers.registry_flush_pending }
+      define_method(:onOpenModel) { |*| helpers.registry_flush_pending }
+    end.new
+    Sketchup.add_observer(observer)
+    @registry_observer = observer
+  end
+
+  # --- Events (publish / subscribe) ----------------------------------------
+  # Semantic domain events ("material.faces_colored") let plugins react to
+  # each other without observers or tight coupling. Payload is a Hash.
+  # Events emitted inside an open coordinated transaction are delivered only
+  # after the outermost operation commits (dropped if it aborts).
+  #
+  #   Helpers.registry_on("geom.walls_created") { |payload| update_takeoff(payload[:count]) }
+  #   Helpers.registry_emit("geom.walls_created", count: 4, entities: ids)
+  #
+  def self.registry_on(topic, &block)
+    registry_flush_pending
+    return nil unless defined?(OpenSketchUp::Registry)
+
+    OpenSketchUp::Registry.subscribe(topic, &block)
+  end
+
+  def self.registry_off(topic, callable)
+    registry_flush_pending
+    return nil unless defined?(OpenSketchUp::Registry)
+
+    OpenSketchUp::Registry.unsubscribe(topic, callable)
+  end
+
+  def self.registry_emit(topic, **payload)
+    registry_flush_pending
+    return 0 unless defined?(OpenSketchUp::Registry)
+
+    OpenSketchUp::Registry.publish(topic, **payload)
+  end
+
+  # --- Shared state ----------------------------------------------------------
+  # Namespaced in-memory store for cross-plugin data exchange. Defaults to
+  # this plugin's own namespace ("AuthorName::PluginName"). Falls back to a
+  # local store when the registry is absent. Session-scoped — use entity
+  # attribute dictionaries for data that must persist in the .skp file.
+  #
+  #   Helpers.state_set("last_report", {...})
+  #   Helpers.state_get("spatial_index", namespace: "Other::Plugin")
+  #
+  def self.state_set(key, value, namespace: nil)
+    namespace ||= default_state_namespace
+    if defined?(OpenSketchUp::Registry)
+      registry_flush_pending
+      OpenSketchUp::Registry.state_set(namespace, key, value)
+    else
+      (local_state[namespace] ||= {})[key.to_s] = value
+    end
+  end
+
+  def self.state_get(key, default: nil, namespace: nil)
+    namespace ||= default_state_namespace
+    if defined?(OpenSketchUp::Registry)
+      registry_flush_pending
+      OpenSketchUp::Registry.state_get(namespace, key, default: default)
+    else
+      local_state.fetch(namespace, {}).fetch(key.to_s, default)
+    end
+  end
+
+  def self.state_delete(key, namespace: nil)
+    namespace ||= default_state_namespace
+    if defined?(OpenSketchUp::Registry)
+      registry_flush_pending
+      OpenSketchUp::Registry.state_delete(namespace, key)
+    else
+      local_state.fetch(namespace, {}).delete(key.to_s)
+    end
+  end
+
+  def self.default_state_namespace
+    # "AuthorName::PluginName::Helpers" -> "AuthorName::PluginName"
+    module_name = name
+    module_name.include?("::") ? module_name.sub(/::[^:]+$/, "") : module_name
+  end
+  private_class_method :default_state_namespace
+
+  def self.local_state
+    @local_state ||= {}
+  end
+  private_class_method :local_state
+
+  # --- Panels (shared UI host) -----------------------------------------------
+  # Register a lightweight HTML panel that renders inside the shared
+  # "Open SketchUp Hub" dialog — one CEF process instead of a separate
+  # browser window per plugin. `html` may be a String or a callable
+  # returning a String (re-evaluated each time the panel is opened).
+  #
+  # Interactivity: <script> tags in panel HTML do not execute, but inline
+  # handlers do. Panels call OSFHub.send('your.panel.id', {...}) from JS;
+  # the payload reaches `handler` (a block receiving a Hash). Return a
+  # String from the handler to re-render the panel.
+  #
+  #   Helpers.register_panel("my.panel", title: "Takeoff",
+  #     html: "<button onclick=\"OSFHub.send('my.panel', {cmd:'go'})\">Go</button>",
+  #     handler: ->(payload) { "<p>You clicked #{payload['cmd']}</p>" })
+  #   Helpers.show_hub
+  #
+  def self.register_panel(panel_id, title:, html:, handler: nil, &block)
+    registry_flush_pending
+    return nil unless defined?(OpenSketchUp::Registry)
+
+    OpenSketchUp::Registry.register_panel(panel_id,
+      title: title, html: html, provider: default_state_namespace,
+      handler: handler || block)
+  end
+
+  def self.unregister_panel(panel_id)
+    registry_flush_pending
+    return nil unless defined?(OpenSketchUp::Registry)
+
+    OpenSketchUp::Registry.unregister_panel(panel_id)
+  end
+
+  def self.show_hub
+    registry_flush_pending
+    return nil unless defined?(OpenSketchUp::Registry)
+
+    OpenSketchUp::Registry.show_hub
   end
 
   # =========================================================================

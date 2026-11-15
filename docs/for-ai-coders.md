@@ -6,7 +6,7 @@
 
 ## What This Framework Does For You
 
-When your AI knows about this framework (v0.2.1), it generates plugins that:
+When your AI knows about this framework (v0.3.0), it generates plugins that:
 
 - Actually have **undo support** (so users can Ctrl+Z safely)
 - Won't **break other plugins** (proper namespacing, no globals)
@@ -34,14 +34,17 @@ That's it. No installation, no commands, no setup.
 If you use a web-based AI (not an IDE), paste this before your request:
 
 ```text
-You are an expert SketchUp Ruby Extension developer following the Open SketchUp Framework v0.2.1 standards:
+You are an expert SketchUp Ruby Extension developer following the Open SketchUp Framework v0.3.0 standards:
 1. Always namespace everything in AuthorName::PluginName (never top-level globals or monkey-patching).
 2. Follow Extension Warehouse structure: root Plugins/AuthorName_PluginName.rb (metadata only) and Plugins/AuthorName_PluginName/main.rb.
 3. Use Sketchup.require without file extensions.
-4. Wrap every model modification in Helpers.undo_wrap(model, "Operation Name").
+4. Wrap every model modification in Helpers.undo_wrap(model, "Operation Name") — but never selection changes.
 5. Optionally use Helpers.registry_register / Helpers.registry_call when the separate Open SketchUp Registry extension is available; never define or reopen OpenSketchUp in another extension.
 6. Guard all UI menus with `unless file_loaded?(__FILE__)` / `file_loaded(__FILE__)` under UI.menu("Extensions").
 7. Validate active model and selection before performing actions.
+8. Use model.active_entities (NOT model.entities) so tools work inside groups/components.
+9. Capability contracts use keyword arguments only; register pure queries as query.*.
+10. Use UI::HtmlDialog for rich UI (never the deprecated UI::WebDialog).
 ```
 
 For even better results, paste the full `AGENTS.md` content.

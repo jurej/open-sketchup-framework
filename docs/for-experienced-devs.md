@@ -62,16 +62,17 @@ def self.register_capabilities
   return true if @capabilities_registered
   return false unless defined?(OpenSketchUp::Registry)
 
-  OpenSketchUp::Registry.register("select.faces.by_material",
+  Helpers.registry_register("query.faces.by_material",
     version: "2.3.0",
-    description: "Selects all faces with a given material name. Args: material_name (String)",
-    callable: method(:your_select_method)
+    description: "Returns all faces with a given material name, without side effects.",
+    parameters: { material_name: "String" },
+    callable: method(:your_query_method)
   )
   @capabilities_registered = true
 end
 
 register_capabilities
-UI.start_timer(0, false) { register_capabilities } unless @capabilities_registered
+Helpers.registry_when_ready { register_capabilities } unless @capabilities_registered
 ```
 
 Now other plugins (including AI-generated ones) can discover and use your work instead of reimplementing it poorly. Your plugin must retain a local fallback and remain fully functional when the registry extension is absent or disabled.
@@ -151,7 +152,9 @@ SketchUp's Ruby runs single-threaded for API operations. The registry doesn't ne
 
 ### Load Order
 
-A provider can load before the registry extension. Providers therefore attempt idempotent registration immediately and retry once with `UI.start_timer(0, false)` after normal extension loading. Registering an existing capability ID replaces the previous entry; plugins must not depend on being the winning provider and must preserve local fallback behavior.
+A provider can load before the registry extension, or the registry can be enabled mid-session via Extension Manager. Providers therefore attempt idempotent registration immediately and keep retrying through `Helpers.registry_when_ready` (bounded UI timers, opportunistic flushes on registry API use, and AppObserver lifecycle events). Multiple providers may register the same capability ID — the highest `priority` wins by default and callers can choose a specific `provider:`; plugins must preserve local fallback behavior regardless.
+
+Beyond capabilities, the registry is a middleware bus: pub/sub events (transaction-aware — queued until commit, dropped on abort), a namespaced session state store, shared undo-operation depth tracking (so nested `undo_wrap` calls join the active transaction instead of nesting `start_operation`), and a shared HtmlDialog panel host.
 
 ---
 

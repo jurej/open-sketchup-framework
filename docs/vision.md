@@ -33,8 +33,8 @@ Traditional approach (DANGEROUS in SketchUp):
   ❌ CONFLICT: Only one version can exist!
 
 Our approach (SAFE):
-  Plugin A contains → A::Helpers (copy of framework v0.2.1)
-  Plugin B contains → B::Helpers (copy of framework v0.2.1)
+  Plugin A contains → A::Helpers (copy of framework v0.3.0)
+  Plugin B contains → B::Helpers (copy of framework v0.3.0)
   ✅ Each lives in its own namespace, no conflicts
 ```
 
@@ -69,17 +69,24 @@ A single Ruby file containing commonly-needed utilities:
 
 These are deliberately lightweight and unopinionated. They wrap SketchUp's API in a safer, more convenient interface without changing its behavior.
 
-### Layer 2: Capability Registry
+### Layer 2: The Middleware Bus (`OpenSketchUp::Registry`)
 
-A lightweight, separately packaged extension owns the dedicated namespace singleton `OpenSketchUp::Registry`. Generated plugins never define or reopen this namespace; they only reference it when the registry extension is installed and enabled.
+A lightweight, separately packaged extension owns the dedicated namespace singleton `OpenSketchUp::Registry` — a community-governed middleware bus that turns isolated scripts into a cohesive ecosystem. Generated plugins never define or reopen this namespace; they only reference it when the registry extension is installed and enabled.
 
-Plugins register capabilities (a named function with typed arguments) and other plugins can discover and call them. Key design decisions:
+The bus provides five coordinated services:
+
+1. **Service registry** — discoverable capabilities (request/response RPC). Multiple providers per capability ID; `priority:` picks the default, `provider:` selects a specific one. Contracts use keyword arguments so AI-generated providers can't silently disagree on argument order.
+2. **Event bus** — semantic pub/sub topics (`publish`/`subscribe`). Subscriber crashes are isolated and logged; they never break the emitter or other listeners.
+3. **Shared state** — a namespaced, session-scoped key/value store that avoids AttributeDictionary collisions between plugins.
+4. **Transaction coordination** — a shared undo-operation depth counter. When Plugin A performs work inside Plugin B's open `undo_wrap`, the inner wrapper joins the existing transaction instead of nesting `model.start_operation` (which would commit or corrupt the outer one). Events published mid-transaction are queued and dispatched only after the outermost commit — subscribers never react to rolled-back state.
+5. **Panel host** — plugins register lightweight HTML panels that mount into one shared `UI::HtmlDialog` (the "Open SketchUp Hub"): one CEF process instead of a browser instance per plugin.
+
+Key design decisions:
 
 - **Single namespace owner**: Only the registry extension defines `OpenSketchUp`; generated plugins retain their own single author namespace without RuboCop exceptions.
-- **Latest registration wins**: Registering an existing capability ID replaces its metadata and callable, preserving the current API behavior.
-- **Graceful degradation**: Plugins MUST work without the registry. It's an optimization, not a dependency.
-- **Load-order safe**: Providers attempt registration immediately and retry once after extension loading.
-- **Simple invocation**: Helper methods (`Helpers.registry_register`, `Helpers.registry_call`) make cross-plugin calls effortless.
+- **Graceful degradation**: Plugins MUST work without the registry. It's an optimization, not a dependency — helpers keep local fallbacks (local state, local operation depth).
+- **Load-order safe**: Providers attempt registration immediately, then `Helpers.registry_when_ready` keeps retrying via timers, opportunistic flushes on registry API use, and app lifecycle events — so the handshake works even if the registry is enabled mid-session.
+- **Query/Command split**: `query.*` capabilities are pure (no selection, no undo); commands (`select.*`, `geom.*`, `material.*`) document their side effects.
 
 ### Layer 3: Conventions & Standards
 
@@ -118,26 +125,27 @@ def self.register_capabilities
   return true if @capabilities_registered
   return false unless defined?(OpenSketchUp::Registry)
 
-  Helpers.registry_register("select.faces.by_area",
+  Helpers.registry_register("query.faces.by_area",
     version: "1.0.0",
-    description: "Selects faces within an area range. Args: min (Float), max (Float). Returns: [Face]",
-    callable: method(:select_faces_by_area)
+    description: "Returns faces within an area range (sq inches). Returns: [Face]",
+    parameters: { min_area: "Float (sq in)", max_area: "Float (sq in)" },
+    callable: method(:faces_by_area)
   )
   @capabilities_registered = true
 end
 
 register_capabilities
-UI.start_timer(0, false) { register_capabilities } unless @capabilities_registered
+Helpers.registry_when_ready { register_capabilities } unless @capabilities_registered
 ```
 
 ### Discovery
 
 ```ruby
-if Helpers.registry_available?("select.faces.by_area")
-  faces = Helpers.registry_call("select.faces.by_area", 100.0, 5000.0)
+if Helpers.registry_available?("query.faces.by_area")
+  faces = Helpers.registry_call("query.faces.by_area", min_area: 100.0, max_area: 5000.0)
 else
   # Fallback: do it ourselves
-  faces = do_our_own_selection(100.0, 5000.0)
+  faces = do_our_own_selection(min_area: 100.0, max_area: 5000.0)
 end
 ```
 
@@ -145,18 +153,22 @@ end
 
 ## Future Roadmap
 
-### v0.2: Geometry & Units + Warehouse Registry (Current)
+### v0.2: Geometry & Units + Warehouse Registry
 - Optional Open SketchUp Registry extension replacing `$globals` without adding a second namespace to generated plugins
 - Bounds, center, dimensions, unit conversions, and area formatting
 - Few-shot AI prompts and standard taxonomy
 
-### v0.3: Event System
-- Plugins can emit events ("I just selected 50 faces")
-- Other plugins can subscribe ("When faces are selected, offer to color them")
+### v0.3: The Middleware Bus (Current)
+- Pub/sub event bus with transaction-aware delivery (queued until commit, dropped on abort)
+- Multi-provider capability registry with priority and keyword-argument contracts
+- Namespaced shared state store
+- Cross-plugin undo transaction coordination (shared operation depth)
+- Shared HtmlDialog panel host + canonical `Helpers.html_dialog`
+- Load-order handshake that survives mid-session extension enabling
 
-### v0.4: UI Components
-- Shared HTML dialog patterns
-- Consistent look and feel across plugins
+### v0.4: Richer UI Contracts
+- Standardized panel component conventions for the hub
+- Command palette / orchestration patterns
 
 ### v0.5: Plugin Catalog
 - A GitHub-based registry of framework-compatible plugins

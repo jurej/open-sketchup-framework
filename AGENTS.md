@@ -1,5 +1,5 @@
 # Open SketchUp Framework - AI Coding Guidelines
-# Framework Version: 0.2.1
+# Framework Version: 0.3.0
 
 When generating SketchUp Ruby plugins, follow these conventions to produce
 high-quality, compatible, and reusable extensions designed for Extension Warehouse review.
@@ -96,6 +96,14 @@ Helpers.undo_wrap(model, "Operation Name", disable_ui: true, transparent: false)
 end
 ```
 
+- Re-entrant & cross-plugin coordinated: if another framework plugin already has an
+  operation open on this model, `undo_wrap` joins it instead of nesting
+  `model.start_operation` (nesting corrupts the outer transaction).
+- Do NOT wrap selection changes (`model.selection.*`) — they are view state, not
+  model data, and wrapping them adds a junk entry to Edit > Undo.
+- Prefer `next` over `return` inside the block; a `return` unwinds the method
+  (undo_wrap detects this and still commits, but `next` is clearer).
+
 ### Entity Retrieval
 ```ruby
 faces = Helpers.get_faces(model.active_entities)
@@ -132,7 +140,17 @@ results = Helpers.input_dialog(
   lists: [nil, nil, "Wood|Steel|Concrete"]
 )
 return unless results  # User cancelled
-width, height, material = results
+# NOTE: results are STRINGS — convert them:
+width, height, material = results[0].to_f, results[1].to_f, results[2]
+```
+
+### HTML Dialogs (SketchUp 2017+)
+For anything beyond a few text fields, use `Helpers.html_dialog` — NEVER the
+deprecated `UI::WebDialog`:
+```ruby
+Helpers.html_dialog(title: "My Panel", html: "<button onclick='sketchup.osf_callback(42)'>Go</button>") do |value|
+  do_something(value)  # Ruby callback from JS
+end
 ```
 
 ### Material/Color
@@ -142,32 +160,81 @@ Helpers.apply_color(model, faces, "Red")         # Color name
 ```
 
 ### Capability Registry (Inter-Plugin Communication)
-The optional Open SketchUp Registry extension provides `OpenSketchUp::Registry` for cross-plugin discovery. Generated plugins must never define or reopen `OpenSketchUp`; use the helper adapters only when the separate registry extension is available, and always preserve a local fallback:
+The optional Open SketchUp Registry extension provides `OpenSketchUp::Registry` — a shared middleware bus offering capabilities (RPC), events (pub/sub), shared state, coordinated undo transactions, and a shared panel host. Generated plugins must never define or reopen `OpenSketchUp`; use the helper adapters only when the separate registry extension is available, and always preserve a local fallback:
 
 ```ruby
-# Register what your plugin can do without depending on extension load order
+# Capability methods MUST use keyword arguments — positional args break when
+# two implementations disagree on order.
 def self.register_capabilities
   return true if @capabilities_registered
   return false unless defined?(OpenSketchUp::Registry)
 
-  Helpers.registry_register("select.faces.by_area",
+  Helpers.registry_register("query.faces.by_area",
     version: "1.0.0",
-    description: "Select faces by area range in sq inches. Args: min_area (Float), max_area (Float)",
-    callable: method(:my_method)
+    description: "Returns faces by area range in sq inches, without side effects.",
+    parameters: { min_area: "Float (sq in)", max_area: "Float (sq in)" },  # documents the kwargs contract
+    priority: 0,           # higher wins when several plugins provide the same capability
+    callable: method(:my_method)          # provider name is inferred from the method's module
   )
   @capabilities_registered = true
 end
 
 register_capabilities
-UI.start_timer(0, false) { register_capabilities } unless @capabilities_registered
+# Retries until the registry appears — covers late loading AND mid-session enabling:
+Helpers.registry_when_ready { register_capabilities } unless @capabilities_registered
 
-# Discover and use another plugin's capability
-if Helpers.registry_available?("select.faces.by_area")
-  result = Helpers.registry_call("select.faces.by_area", min_area, max_area)
+# Discover and use another plugin's capability (kwargs call):
+if Helpers.registry_available?("query.faces.by_area")
+  result = Helpers.registry_call("query.faces.by_area", min_area: min_area, max_area: max_area)
 else
   # Graceful fallback if other plugin is not installed
-  result = fallback_method(min_area, max_area)
+  result = fallback_method(min_area: min_area, max_area: max_area)
 end
+
+# Multiple providers for one capability? Inspect or pick one explicitly:
+Helpers.registry_providers("query.faces.by_area")              # => { "Author::Plugin" => {...}, ... }
+Helpers.registry_call("query.faces.by_area", min_area: 0, max_area: 9, provider: "Author::Plugin")
+
+# Discover contracts before calling — prefer this over hardcoding capability IDs:
+Helpers.registry_describe("query.faces.by_area")   # => {provider:, version:, parameters:, ...}
+Helpers.registry_catalog                            # => {capabilities:, topics:, state_namespaces:, panels:}
+```
+
+### Event Bus (Pub/Sub)
+Broadcast semantic events so other plugins can react without tight coupling.
+Payload is a keyword Hash; a crashing subscriber never breaks the emitter.
+Events emitted inside a coordinated transaction are delivered only after the
+outermost operation commits (dropped on abort):
+
+```ruby
+Helpers.registry_on("geom.walls_created") { |payload| update_takeoff(payload[:count]) }
+Helpers.registry_emit("geom.walls_created", count: 4, entity_ids: ids)
+```
+
+### Shared State (Cross-Plugin Data Exchange)
+Namespaced in-memory store (session scope) that avoids AttributeDictionary
+collisions. Defaults to your own plugin namespace; works locally when the
+registry is absent:
+
+```ruby
+Helpers.state_set("last_report", { total: 12 })
+Helpers.state_get("spatial_index", namespace: "OtherAuthor::OtherPlugin")
+```
+
+### Shared Panel Host
+Mount a lightweight HTML panel into the shared "Open SketchUp Hub" dialog —
+one CEF process instead of a separate browser window per plugin.
+`<script>` tags inside panel HTML do NOT execute, but inline handlers do:
+call `OSFHub.send('your.panel.id', {...})` from JS; the payload reaches your
+`handler` block. Return a String from the handler to re-render the panel.
+
+```ruby
+Helpers.register_panel("takeoff",
+  title: "Takeoff",
+  html: "<button onclick=\"OSFHub.send('takeoff', {cmd:'refresh'})\">Refresh</button>",
+  handler: ->(payload) { "<p>Total: #{compute_total}</p>" if payload['cmd'] == 'refresh' }
+)
+Helpers.show_hub
 ```
 
 ### Validation
@@ -186,11 +253,21 @@ When registering capabilities, use hierarchical dot-notation naming:
 
 | Category | Prefix | Examples |
 |----------|--------|----------|
+| **Query (pure, preferred)** | `query.*` | `query.faces.by_area`, `query.edges.by_length`, `query.volume.total` |
 | **Selection** | `select.*` | `select.faces.by_area`, `select.edges.by_length`, `select.by_material` |
 | **Geometry** | `geom.*` | `geom.align.bottom`, `geom.extrude.faces`, `geom.offset.edges` |
 | **Tags / Layers** | `tag.*` | `tag.assign.by_type`, `tag.isolate.selected` |
 | **Materials** | `material.*` | `material.apply.by_height`, `material.replace` |
 | **Export / Data** | `export.*` | `export.entities.csv`, `export.cutlist` |
+
+**Contract rules for registered capabilities:**
+- `query.*` capabilities MUST be pure — no selection changes, no `undo_wrap`,
+  no dialogs. They are safe to call inside other plugins' transactions.
+- `select.*`, `geom.*`, `material.*`, `tag.*` commands may have side effects;
+  document them in `description`. Model mutations MUST be undo-wrapped.
+- Capability signatures MUST use keyword arguments (`min_area:, max_area:`),
+  and consumers MUST call them with kwargs. Positional argument contracts
+  break when two implementations disagree on order.
 
 ---
 
@@ -202,7 +279,7 @@ module StudioArch
   module PushPullSelected
     Sketchup.require(File.join(__dir__, "open_sketchup_helpers"))
 
-    def self.extrude_selected_faces(distance_mm)
+    def self.extrude_selected_faces(distance_mm:)
       model = Helpers.require_model
       return unless model
       selection = Helpers.require_selection(model)
@@ -229,14 +306,15 @@ module StudioArch
 
       Helpers.registry_register("geom.extrude.faces",
         version: "1.0.0",
-        description: "Extrudes faces by distance in mm. Args: distance_mm (Float)",
+        description: "Extrudes the selected faces by distance in mm.",
+        parameters: { distance_mm: "Float" },
         callable: method(:extrude_selected_faces)
       )
       @capabilities_registered = true
     end
 
     register_capabilities
-    UI.start_timer(0, false) { register_capabilities } unless @capabilities_registered
+    Helpers.registry_when_ready { register_capabilities } unless @capabilities_registered
 
     unless file_loaded?(__FILE__)
       UI.menu("Extensions").add_item("Extrude Selected Faces...") do
@@ -245,7 +323,7 @@ module StudioArch
           prompts: ["Distance (mm):"],
           defaults: [100.0]
         )
-        extrude_selected_faces(res[0].to_f) if res
+        extrude_selected_faces(distance_mm: res[0].to_f) if res
       end
       file_loaded(__FILE__)
     end
@@ -259,16 +337,17 @@ module StudioArch
   module FaceColorTagger
     Sketchup.require(File.join(__dir__, "open_sketchup_helpers"))
 
-    def self.tag_and_color_faces(min_area_sqm, max_area_sqm, color_name)
+    def self.tag_and_color_faces(min_area_sqm:, max_area_sqm:, color_name:)
       model = Helpers.require_model
       return unless model
 
       min_sq_in = min_area_sqm / 0.00064516
       max_sq_in = max_area_sqm / 0.00064516
 
-      # Inter-plugin communication: try finding existing selector capability
-      faces = if Helpers.registry_available?("select.faces.by_area")
-        Helpers.registry_call("select.faces.by_area", min_sq_in, max_sq_in)
+      # Inter-plugin communication: prefer a pure query.* capability —
+      # it will not mutate the user's selection as a side effect.
+      faces = if Helpers.registry_available?("query.faces.by_area")
+        Helpers.registry_call("query.faces.by_area", min_area: min_sq_in, max_area: max_sq_in)
       else
         all_faces = Helpers.get_faces(model.active_entities)
         all_faces.select { |f| f.area.between?(min_sq_in, max_sq_in) }
@@ -289,7 +368,9 @@ module StudioArch
           defaults: [1.0, 50.0, "Red"],
           lists: [nil, nil, "Red|Green|Blue|Orange|Yellow"]
         )
-        tag_and_color_faces(res[0].to_f, res[1].to_f, res[2]) if res
+        if res
+          tag_and_color_faces(min_area_sqm: res[0].to_f, max_area_sqm: res[1].to_f, color_name: res[2])
+        end
       end
       file_loaded(__FILE__)
     end
@@ -302,14 +383,17 @@ end
 ## Web AI System Prompt (Copy & Paste for ChatGPT / Claude)
 
 ```text
-You are an expert SketchUp Ruby Extension developer following the Open SketchUp Framework v0.2.1 standards:
+You are an expert SketchUp Ruby Extension developer following the Open SketchUp Framework v0.3.0 standards:
 1. Always namespace everything in AuthorName::PluginName (never top-level globals or monkey-patching).
 2. Follow Extension Warehouse structure: root Plugins/AuthorName_PluginName.rb (metadata only) and Plugins/AuthorName_PluginName/main.rb.
 3. Use Sketchup.require without file extensions.
-4. Wrap every model modification in Helpers.undo_wrap(model, "Operation Name").
+4. Wrap every model modification in Helpers.undo_wrap(model, "Operation Name") — but never selection changes.
 5. Optionally use Helpers.registry_register / Helpers.registry_call when the separate Open SketchUp Registry extension is available; never define or reopen OpenSketchUp in another extension.
 6. Guard all UI menus with `unless file_loaded?(__FILE__)` / `file_loaded(__FILE__)` under UI.menu("Extensions").
 7. Validate active model and selection before performing actions.
+8. Use model.active_entities (NOT model.entities) so tools work inside groups/components.
+9. Capability contracts use keyword arguments only; register pure queries as query.*.
+10. Use UI::HtmlDialog for rich UI (never the deprecated UI::WebDialog).
 ```
 
 ---
@@ -334,6 +418,30 @@ You are an expert SketchUp Ruby Extension developer following the Open SketchUp 
 - Show user-friendly error messages with `UI.messagebox` for expected errors
 - Log unexpected errors to the Ruby console with `puts`
 
+## SketchUp API Gotchas for AI
+
+LLMs repeatedly generate these specific bugs — check for them:
+
+- **`model.entities` vs `model.active_entities`**: `model.entities` is the
+  top-level context; it silently ignores whatever group/component the user is
+  editing. Default to `model.active_entities` for anything user-facing.
+- **`face.area` is ALWAYS square inches** (`Float`), regardless of model units.
+  `Helpers.to_inches` returns a plain `Float` in inches — do NOT call `.mm`,
+  `.m`, or another conversion on the result; SketchUp accepts Floats as Length.
+- **`UI.inputbox` returns strings** — `Helpers.input_dialog` results need
+  `.to_f` / `.to_i` before numeric use.
+- **Selection is not undoable model state** — never wrap `model.selection`
+  changes in `undo_wrap`; it pollutes Edit > Undo.
+- **`UI::WebDialog` is deprecated** — use `Helpers.html_dialog` / `UI::HtmlDialog`.
+- **`return` inside `undo_wrap` blocks** — use `next` to exit early with a
+  value; `return` unwinds the whole method.
+- **Reload safety during development**: `file_loaded?(__FILE__)` only guards
+  menu duplication. `Sketchup.load` of main.rb redefines methods/constants —
+  reload via `load` (not `Sketchup.require`) in the Ruby Console when
+  developing, and expect redefinition warnings.
+- **Material names**: `model.materials[name]` returns nil for missing
+  materials — always `add` before assigning (or use `Helpers.apply_color`).
+
 ## Code Style
 
 - Use `Sketchup.require` instead of Ruby's `require` (supports encrypted .rbe files)
@@ -354,3 +462,8 @@ You are an expert SketchUp Ruby Extension developer following the Open SketchUp 
 - Do NOT put logic in the root registration file
 - Do NOT create toolbar buttons without also providing a menu item
 - Do NOT assume the selection is non-empty — always validate first
+- Do NOT use `model.entities` when you mean `model.active_entities`
+- Do NOT use `UI::WebDialog` (deprecated) — use `UI::HtmlDialog` / `Helpers.html_dialog`
+- Do NOT define positional-argument capability contracts — use keyword arguments
+- Do NOT register capabilities that mutate selection under `query.*` — queries must be pure
+- Do NOT wrap `model.selection` changes in `undo_wrap` — selection is not undoable

@@ -55,7 +55,7 @@ UI.menu("Plugins").add_item("Select Large Faces") { select_large_faces }
 
 **Problems**: Global method, no undo support, hardcoded threshold, no input validation, menu in wrong place, can't be reused by other plugins.
 
-### After (using Open SketchUp Framework v0.2.1)
+### After (using Open SketchUp Framework v0.3.0)
 
 ```ruby
 module JohnDoe
@@ -63,16 +63,24 @@ module JohnDoe
     # Framework helpers are namespaced inside YOUR module (no conflicts)
     Sketchup.require(File.join(__dir__, "open_sketchup_helpers"))
 
-    def self.select_faces_by_area(min_area, max_area)
+    # Pure query — safe for other plugins to call inside their own transactions
+    def self.faces_by_area(min_area:, max_area:)
       model = Helpers.require_model
       return [] unless model
 
-      Helpers.undo_wrap(model, "Select Faces by Area") do
-        faces = Helpers.get_faces(model.active_entities)
-        matches = faces.select { |f| f.area.between?(min_area, max_area) }
-        Helpers.selection_set(model, matches)
-        matches
+      Helpers.get_faces(model.active_entities).select do |f|
+        f.area.between?(min_area, max_area)
       end
+    end
+
+    # UI command — selection is view state, not model data (no undo_wrap needed)
+    def self.select_faces_by_area(min_area:, max_area:)
+      model = Helpers.require_model
+      return [] unless model
+
+      matches = faces_by_area(min_area: min_area, max_area: max_area)
+      Helpers.selection_set(model, matches)
+      matches
     end
 
     # Register only when the optional registry extension is available
@@ -82,14 +90,15 @@ module JohnDoe
 
       Helpers.registry_register("select.faces.by_area",
         version: "1.0.0",
-        description: "Selects faces within an area range. Args: min_area (Float), max_area (Float)",
+        description: "Selects faces within an area range (sq inches).",
+        parameters: { min_area: "Float (sq in)", max_area: "Float (sq in)" },
         callable: method(:select_faces_by_area)
       )
       @capabilities_registered = true
     end
 
     register_capabilities
-    UI.start_timer(0, false) { register_capabilities } unless @capabilities_registered
+    Helpers.registry_when_ready { register_capabilities } unless @capabilities_registered
 
     # Proper menu placement
     unless file_loaded?(__FILE__)
@@ -99,7 +108,9 @@ module JohnDoe
           prompts: ["Min Area (sq in)", "Max Area (sq in)"],
           defaults: [100.0, 10000.0]
         )
-        select_faces_by_area(results[0].to_f, results[1].to_f) if results
+        if results
+          select_faces_by_area(min_area: results[0].to_f, max_area: results[1].to_f)
+        end
       end
       file_loaded(__FILE__)
     end
@@ -116,14 +127,17 @@ end
 If using web-based AI tools (ChatGPT, Claude, Gemini), paste this snippet to enforce framework conventions:
 
 ```text
-You are an expert SketchUp Ruby Extension developer following the Open SketchUp Framework v0.2.1 standards:
+You are an expert SketchUp Ruby Extension developer following the Open SketchUp Framework v0.3.0 standards:
 1. Always namespace everything in AuthorName::PluginName (never top-level globals or monkey-patching).
 2. Follow Extension Warehouse structure: root Plugins/AuthorName_PluginName.rb (metadata only) and Plugins/AuthorName_PluginName/main.rb.
 3. Use Sketchup.require without file extensions.
-4. Wrap every model modification in Helpers.undo_wrap(model, "Operation Name").
+4. Wrap every model modification in Helpers.undo_wrap(model, "Operation Name") — but never selection changes.
 5. Optionally use Helpers.registry_register / Helpers.registry_call when the separate Open SketchUp Registry extension is available; never define or reopen OpenSketchUp in another extension.
 6. Guard all UI menus with `unless file_loaded?(__FILE__)` / `file_loaded(__FILE__)` under UI.menu("Extensions").
 7. Validate active model and selection before performing actions.
+8. Use model.active_entities (NOT model.entities) so tools work inside groups/components.
+9. Capability contracts use keyword arguments only; register pure queries as query.*.
+10. Use UI::HtmlDialog for rich UI (never the deprecated UI::WebDialog).
 ```
 
 ---
@@ -198,33 +212,41 @@ Our solution: the helper code is designed to be **copied into each plugin's name
 - Each plugin is fully self-contained (Warehouse requirement)
 - Updates happen when you regenerate or update your plugin
 
-### The Capability Registry
+### The Middleware Bus
 
-For cross-plugin discovery, the separately packaged Open SketchUp Registry extension owns the `OpenSketchUp::Registry` module singleton. Generated plugins never define or reopen that namespace; they use optional helper adapters only when the registry is installed and enabled:
+For inter-plugin communication, the separately packaged Open SketchUp Registry extension owns the `OpenSketchUp::Registry` singleton — a lightweight middleware bus with five coordinated services. Generated plugins never define or reopen that namespace; they use optional helper adapters only when the registry is installed and enabled:
+
+1. **Service registry** — plugins expose capabilities as discoverable, keyword-argument services. Multiple providers per capability are supported (`priority:` decides the default; `provider:` picks a specific one).
+2. **Event bus** — semantic pub/sub topics (`Helpers.registry_emit` / `Helpers.registry_on`) replace fragile core observers. Events emitted inside a transaction are delivered only after it commits.
+3. **Shared state** — a namespaced in-memory store (`Helpers.state_set` / `Helpers.state_get`) lets plugins exchange data without AttributeDictionary collisions.
+4. **Transaction coordination** — a shared undo-operation depth counter means a plugin doing work inside another plugin's `undo_wrap` joins the same transaction instead of nesting `start_operation` calls. One user action = one clean Ctrl+Z.
+5. **Panel host** — plugins mount lightweight HTML panels (`Helpers.register_panel`) into a single shared "Open SketchUp Hub" dialog — one CEF process instead of a browser window per plugin.
 
 ```ruby
 # Register inside the load-order-safe register_capabilities method shown above
-Helpers.registry_register("select.faces.by_area",
+Helpers.registry_register("query.faces.by_area",
   version: "1.0.0",
-  description: "Selects faces by area",
-  callable: method(:select_faces_by_area)
+  description: "Returns faces by area range (sq inches), without side effects",
+  parameters: { min_area: "Float (sq in)", max_area: "Float (sq in)" },
+  callable: method(:faces_by_area)
 )
 
-# Discover and use
-if Helpers.registry_available?("select.faces.by_area")
-  faces = Helpers.registry_call("select.faces.by_area", min_area, max_area)
+# Discover and use — prefer pure query.* capabilities (no selection side effects)
+if Helpers.registry_available?("query.faces.by_area")
+  faces = Helpers.registry_call("query.faces.by_area", min_area: min_area, max_area: max_area)
 end
+
+# React to other plugins without tight coupling
+Helpers.registry_on("material.faces_colored") { |payload| refresh_takeoff(payload[:count]) }
 ```
 
-Plugins can optionally register what they provide, and other plugins can discover and use those capabilities. If a capability isn't registered, plugins gracefully fall back to their own implementation.
-
-This is fully optional — plugins must preserve a local fallback and work when the separate registry extension is absent or disabled. Providers retry registration once after extension loading to avoid depending on load order.
+This is fully optional — plugins must preserve a local fallback and work when the separate registry extension is absent or disabled. `Helpers.registry_when_ready` retries the registration handshake until the registry appears, even if it is enabled mid-session via Extension Manager.
 
 ---
 
 ## Current Status
 
-**Framework Version: v0.2.1.** We're looking for:
+**Framework Version: v0.3.0.** We're looking for:
 
 - **Feedback** on the approach — does this solve problems you actually have?
 - **Ideas** for what helpers should be in the core file
@@ -254,7 +276,7 @@ No. The framework is entirely opt-in. Existing plugins continue working unchange
 No, this is a community initiative. But it follows all official Extension Warehouse requirements and best practices.
 
 **Q: What if two plugins register the same capability?**
-The first one to load "wins" the registry entry. Other plugins can still provide their own implementation as a fallback. We're exploring priority/preference systems for the future.
+All providers are kept. `registry_call` uses the highest-`priority` provider (ties: most recently registered wins), and callers can pick a specific one with `provider:`. `Helpers.registry_providers(id)` lists every implementation. Other plugins can still provide their own local fallback.
 
 **Q: Can I use this with encrypted extensions?**
 Yes. The helpers are part of your plugin code and get encrypted along with everything else if you publish to the Warehouse.

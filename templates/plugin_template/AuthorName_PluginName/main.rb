@@ -28,23 +28,26 @@ module AuthorName
     end
 
     # -----------------------------------------------------------------------
-    # Optional: Register a capability so other plugins can use your work
+    # Optional: Register a capability so other plugins can use your work.
+    # Use a keyword-argument signature and prefer pure query.* capabilities
+    # over commands with side effects.
     # -----------------------------------------------------------------------
 
     # def self.register_capabilities
     #   return true if @capabilities_registered
     #   return false unless defined?(OpenSketchUp::Registry)
     #
-    #   Helpers.registry_register("category.action.modifier",
+    #   Helpers.registry_register("query.category.modifier",
     #     version: "1.0.0",
-    #     description: "What this does. Args: ... Returns: ...",
-    #     callable: method(:my_action)
+    #     description: "What this does. Returns: ...",
+    #     parameters: { some_arg: "Type (units)" },
+    #     callable: method(:my_query)
     #   )
     #   @capabilities_registered = true
     # end
     #
     # register_capabilities
-    # UI.start_timer(0, false) { register_capabilities } unless @capabilities_registered
+    # Helpers.registry_when_ready { register_capabilities } unless @capabilities_registered
 
     # -----------------------------------------------------------------------
     # Menu registration (only once)
