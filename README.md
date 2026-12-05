@@ -21,9 +21,55 @@ We're all building the same house, but everyone is making their own bricks from 
 
 Not a heavy framework. Not something you need to install with command-line tools. Just:
 
-1. **A small helper file** (~200 lines) with the utilities everyone needs — proper undo wrapping, selection filters, geometry helpers, safe dialogs
-2. **An optional registry extension** through which plugins can declare what they do, so others can discover and reuse capabilities without defining a shared namespace themselves
-3. **An AI context file** (`AGENTS.md`) that makes AI coding tools automatically generate better, compatible plugins
+1. **A single self-contained helper file** (`src/open_sketchup_helpers.rb`) with the utilities every plugin needs — coordinated undo wrapping, selection filters, recursive geometry traversal, unit conversions, and safe HTML/input dialogs
+2. **An optional registry extension** (`OpenSketchUp_Registry`) through which plugins can share capabilities, events, session state, transactions, and a single shared UI Hub without defining a shared namespace themselves
+3. **An AI context file** (`AGENTS.md`) that makes AI coding tools automatically generate clean, Extension Warehouse-compatible plugins
+
+---
+
+## Key Benefits
+
+### For Plugin Creators & AI Vibe Coders
+- **Higher-quality AI output on the first try** — Dropping `AGENTS.md` into your repo prevents the most common LLM SketchUp bugs (`model.entities` vs `model.active_entities`, missing undo operations, deprecated `UI::WebDialog`, global namespace pollution, GC-killed dialogs).
+- **Zero setup friction** — No Bundler, no npm, no CLI build chain required. Copy one `.rb` file into your plugin folder (or start from `templates/plugin_template/`).
+- **Extension Warehouse ready out of the box** — Enforces unique `AuthorName::PluginName` namespacing, root registration separation, `Sketchup.require`, `file_loaded?` guards, and proper `UI.menu("Extensions")` placement.
+
+### For Experienced SketchUp Developers
+- **Plugins can call each other's tools** — Expose pure `query.*` or command capabilities with keyword-argument contracts, broadcast transaction-safe events (flushed on commit, dropped on abort), and share session state without `AttributeDictionary` collisions.
+- **No shared-library version conflicts** — Helpers are inlined into each plugin's own namespace, so Plugin A on v0.3 and Plugin B on v0.4 never break each other in SketchUp's shared Ruby runtime.
+- **Cross-plugin undo coordination** — `Helpers.undo_wrap` tracks operation depth across plugins via the optional registry, so chained plugin actions collapse into **one clean `Ctrl+Z`** instead of corrupting nested `start_operation` calls.
+- **Graceful standalone fallback** — Every registry helper degrades cleanly when `OpenSketchUp_Registry` is not installed or disabled, and `registry_when_ready` handles arbitrary load order or mid-session enabling.
+
+### For SketchUp End Users
+- **Cleaner UI and lower memory usage** — Plugins can mount lightweight panels into a single shared **Extensions → Open SketchUp Hub** window (one CEF browser process instead of one per plugin).
+- **Predictable Undo & fewer conflicts** — Consistent menu placement, proper undo boundaries, and isolated namespaces mean fewer mysterious plugin clashes and BugSplats.
+
+---
+
+## How Plugins Call Each Other's Tools
+
+When the optional `OpenSketchUp_Registry` extension is installed, any framework plugin can expose its tools as named capabilities and any other plugin can discover and call them — without hardcoding module names:
+
+```ruby
+# Plugin A exposes a tool:
+Helpers.registry_register("query.faces.by_area",
+  version: "1.0.0",
+  parameters: { min_area: "Float (sq in)", max_area: "Float (sq in)" },
+  callable: method(:faces_by_area)
+)
+
+# Plugin B calls Plugin A's tool (with a local fallback if unavailable):
+faces = if Helpers.registry_available?("query.faces.by_area")
+  Helpers.registry_call("query.faces.by_area", min_area: 100, max_area: 5000)
+else
+  local_fallback(100, 5000)
+end
+```
+
+- **See a working two-plugin demo:** [`examples/face_selector`](examples/face_selector) (provider) + [`examples/face_colorizer`](examples/face_colorizer) (consumer).
+- **Opt-in by design:** Plugins only expose tools they explicitly register (arbitrary third-party plugins aren't automatically exposed unless they or a small bridge plugin register them). If the registry or target plugin isn't installed, the caller's local fallback runs seamlessly.
+
+---
 
 ### The Key Constraint: Zero Friction
 
@@ -53,7 +99,7 @@ end
 UI.menu("Plugins").add_item("Select Large Faces") { select_large_faces }
 ```
 
-**Problems**: Global method, no undo support, hardcoded threshold, no input validation, menu in wrong place, can't be reused by other plugins.
+**Problems**: Global method, hardcoded threshold, no input validation, menu in wrong place, can't be reused by other plugins.
 
 ### After (using Open SketchUp Framework v0.3.0)
 
@@ -63,9 +109,9 @@ module JohnDoe
     # Framework helpers are namespaced inside YOUR module (no conflicts)
     Sketchup.require(File.join(__dir__, "open_sketchup_helpers"))
 
-    # Pure query — safe for other plugins to call inside their own transactions
+    # Pure query — no dialogs or selection side effects; safe inside transactions
     def self.faces_by_area(min_area:, max_area:)
-      model = Helpers.require_model
+      model = Sketchup.active_model
       return [] unless model
 
       Helpers.get_faces(model.active_entities).select do |f|
@@ -118,7 +164,7 @@ module JohnDoe
 end
 ```
 
-**Better**: Properly namespaced, undo-safe, reusable, discoverable by other plugins, correct menu placement, Extension Warehouse compatible.
+**Better**: Properly namespaced, doesn't pollute Edit > Undo, reusable, discoverable by other plugins, correct menu placement, Extension Warehouse compatible.
 
 ---
 
@@ -177,6 +223,11 @@ open-sketchup-framework/
 ├── src/
 │   └── open_sketchup_helpers.rb   # The helper file (copy into your plugin)
 ├── registry_extension/            # Separately packaged optional registry extension
+├── dist/
+│   └── OpenSketchUp_Registry_v0.3.0.rbz  # Ready-to-install Registry package
+├── scripts/
+│   ├── build_rbz.py               # Cross-platform .rbz builder (Python)
+│   └── build_rbz.ps1              # Windows PowerShell .rbz builder
 ├── examples/
 │   ├── face_selector/             # Complete example: Select Faces by Area
 │   └── face_colorizer/            # Complete example: uses registry to find selector
@@ -187,6 +238,8 @@ open-sketchup-framework/
     ├── for-ai-coders.md           # Guide for AI-assisted development
     └── for-experienced-devs.md    # Guide for contributing to the framework
 ```
+
+> **Installing the optional Registry extension:** In SketchUp, open **Extensions → Extension Manager → Install Extension** and select `dist/OpenSketchUp_Registry_v0.3.0.rbz`. Once installed, you can open the shared panel host from **Extensions → Open SketchUp Hub**.
 
 ---
 

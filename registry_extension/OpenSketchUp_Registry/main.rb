@@ -71,8 +71,8 @@ module OpenSketchUp
     # provider entry (highest priority, then most recent). With `provider`,
     # returns that specific provider's entry or nil.
     def self.find(capability_id, provider: nil)
-      entries = @providers[capability_id.to_s]
-      return nil if entries.empty?
+      entries = @providers.fetch(capability_id.to_s, nil)
+      return nil if entries.nil? || entries.empty?
 
       if provider
         entries[provider.to_s]
@@ -83,13 +83,14 @@ module OpenSketchUp
 
     # All provider entries for a capability, keyed by provider id.
     def self.providers(capability_id)
-      @providers[capability_id.to_s].dup
+      @providers.fetch(capability_id.to_s, {}).dup
     end
 
     # capability_id => effective provider entry, for every registered id.
     def self.list
       @providers.keys.each_with_object({}) do |capability_id, result|
-        result[capability_id] = find(capability_id)
+        entry = find(capability_id)
+        result[capability_id] = entry if entry
       end
     end
 
@@ -111,10 +112,16 @@ module OpenSketchUp
     end
 
     def self.unregister(capability_id, provider: nil)
+      key = capability_id.to_s
       if provider
-        @providers[capability_id.to_s].delete(provider.to_s)
+        entries = @providers.fetch(key, nil)
+        return nil unless entries
+
+        removed = entries.delete(provider.to_s)
+        @providers.delete(key) if entries.empty?
+        removed
       else
-        @providers.delete(capability_id.to_s)
+        @providers.delete(key)
       end
     end
 
@@ -133,7 +140,13 @@ module OpenSketchUp
     end
 
     def self.unsubscribe(topic, callable)
-      @subscribers[topic.to_s].delete(callable)
+      key = topic.to_s
+      subs = @subscribers.fetch(key, nil)
+      return nil unless subs
+
+      removed = subs.delete(callable)
+      @subscribers.delete(key) if subs.empty?
+      removed
     end
 
     # Publish a payload to a topic (`publish('walls.done', count: 4)`).
@@ -258,10 +271,18 @@ module OpenSketchUp
       @panels.dup
     end
 
-    # Open the shared hub dialog. Each registered panel appears as a tab
-    # whose HTML is injected on demand via a single Ruby-to-JS bridge.
+    # Open the shared hub dialog (or bring it to front and refresh its panel
+    # list if already open). Retains @hub_dialog so Ruby GC does not close the
+    # window while it is open.
     def self.show_hub
       require 'json'
+
+      index = @panels.values.map { |p| { id: p[:id], title: p[:title] } }
+      if @hub_dialog && @hub_dialog.visible?
+        @hub_dialog.execute_script("OSFHub.setPanels(#{JSON.generate(index)})")
+        @hub_dialog.bring_to_front
+        return @hub_dialog
+      end
 
       dialog = UI::HtmlDialog.new(
         dialog_title: 'Open SketchUp Hub',
@@ -295,8 +316,9 @@ module OpenSketchUp
         end
       end
 
-      index = @panels.values.map { |p| { id: p[:id], title: p[:title] } }
+      dialog.set_on_closed { @hub_dialog = nil if @hub_dialog.equal?(dialog) }
       dialog.set_html(hub_html(index))
+      @hub_dialog = dialog
       dialog.show
       dialog
     end
@@ -364,8 +386,11 @@ module OpenSketchUp
     private_class_method :infer_provider
 
     def self.dispatch_event(topic, payload)
+      subscribers = @subscribers.fetch(topic, nil)
+      return 0 if subscribers.nil? || subscribers.empty?
+
       notified = 0
-      @subscribers[topic].each do |subscriber|
+      subscribers.dup.each do |subscriber|
         begin
           subscriber.call(payload)
           notified += 1
@@ -398,7 +423,7 @@ module OpenSketchUp
     private_class_method :decrement_operation
 
     def self.hub_html(panels)
-      index = JSON.generate(panels)
+      index = JSON.generate(panels).gsub('</', '<\/')
       <<~HTML
         <!DOCTYPE html>
         <html>
@@ -406,9 +431,10 @@ module OpenSketchUp
           <meta charset="utf-8">
           <style>
             body { font-family: system-ui, sans-serif; margin: 0; display: flex; height: 100vh; }
-            nav { width: 180px; background: #2b2b2b; padding: 8px; overflow-y: auto; }
+            nav { width: 180px; background: #2b2b2b; color: #ddd; padding: 8px; overflow-y: auto; }
             nav button { display: block; width: 100%; margin: 4px 0; padding: 8px;
                          text-align: left; border: 0; border-radius: 4px; cursor: pointer; }
+            nav p.empty { font-size: 12px; color: #aaa; padding: 8px 4px; margin: 0; }
             main { flex: 1; padding: 16px; overflow-y: auto; }
           </style>
         </head>
@@ -420,19 +446,36 @@ module OpenSketchUp
               render: function (html) { document.getElementById('content').innerHTML = html; },
               send: function (panelId, payload) {
                 sketchup.osf_panel_msg(panelId, JSON.stringify(payload || {}));
+              },
+              setPanels: function (panels) {
+                var nav = document.getElementById('nav');
+                nav.innerHTML = '';
+                if (!panels || panels.length === 0) {
+                  var empty = document.createElement('p');
+                  empty.className = 'empty';
+                  empty.textContent = 'No plugin panels registered yet.';
+                  nav.appendChild(empty);
+                  return;
+                }
+                panels.forEach(function (panel) {
+                  var button = document.createElement('button');
+                  button.textContent = panel.title;
+                  button.onclick = function () { sketchup.osf_open_panel(panel.id); };
+                  nav.appendChild(button);
+                });
               }
             };
-            (#{index}).forEach(function (panel) {
-              var button = document.createElement('button');
-              button.textContent = panel.title;
-              button.onclick = function () { sketchup.osf_open_panel(panel.id); };
-              document.getElementById('nav').appendChild(button);
-            });
+            OSFHub.setPanels(#{index});
           </script>
         </body>
         </html>
       HTML
     end
     private_class_method :hub_html
+
+    unless file_loaded?(__FILE__)
+      UI.menu('Extensions').add_item('Open SketchUp Hub') { show_hub }
+      file_loaded(__FILE__)
+    end
   end
 end

@@ -19,10 +19,10 @@ module AuthorName
       return unless model
 
       Helpers.undo_wrap(model, "My Action Description") do
-        # TODO: Your code here
+        # TODO: Your model-modifying code here
         # Example:
         #   faces = Helpers.get_faces(model.active_entities)
-        #   Helpers.selection_set(model, faces)
+        #   Helpers.apply_color(model, faces, [255, 120, 0])
         puts "PluginName: Action completed!"
       end
     end

@@ -207,6 +207,35 @@ module OpenSketchUp
         assert_equal('p', cat[:panels].first[:id])
         refute(cat[:panels].first.key?(:handler))
       end
+
+      def test_no_ghost_keys_for_missing_or_unregistered_capabilities
+        refute(Registry.available?('ghost.cap'))
+        assert_nil(Registry.find('ghost.cap'))
+        assert_empty(Registry.providers('ghost.cap'))
+        assert_empty(Registry.list)
+        assert_empty(Registry.catalog[:capabilities])
+
+        Registry.register('temp.cap', version: '1.0.0', provider: 'Plugin::A', callable: proc {})
+        Registry.unregister('temp.cap', provider: 'Plugin::A')
+        assert_empty(Registry.list)
+        assert_empty(Registry.catalog[:capabilities])
+      end
+
+      def test_no_ghost_topics_on_publish_or_unsubscribe
+        assert_equal(0, Registry.publish('nobody.listening', value: 1))
+        assert_empty(Registry.catalog[:topics])
+
+        cb = Registry.subscribe('temp.topic') {}
+        Registry.unsubscribe('temp.topic', cb)
+        assert_empty(Registry.catalog[:topics])
+      end
+
+      def test_hub_html_escapes_closing_script_tag
+        require 'json'
+        html = Registry.send(:hub_html, [{ id: 'p', title: '</script><img src=x>' }])
+        refute_includes(html, '</script><img')
+        assert_includes(html, '<\/script><img')
+      end
     end
   end
 end

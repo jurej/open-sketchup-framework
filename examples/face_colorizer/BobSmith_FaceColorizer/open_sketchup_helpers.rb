@@ -180,14 +180,19 @@ module BobSmith
         end
       end
 
-      # Recursively collect entities of a given type.
-      def self.collect_recursive(entities, type, results = [])
+      # Recursively collect entities of a given type. Tracks visited component
+      # definitions so multiple instances of the same component do not return
+      # duplicate entities.
+      def self.collect_recursive(entities, type, results = [], visited_defs = {})
         entities.each do |entity|
           results << entity if entity.is_a?(type)
           if entity.is_a?(Sketchup::Group)
-            collect_recursive(entity.entities, type, results)
+            collect_recursive(entity.entities, type, results, visited_defs)
           elsif entity.is_a?(Sketchup::ComponentInstance)
-            collect_recursive(entity.definition.entities, type, results)
+            defn = entity.definition
+            next if visited_defs[defn]
+            visited_defs[defn] = true
+            collect_recursive(defn.entities, type, results, visited_defs)
           end
         end
         results
@@ -299,7 +304,7 @@ module BobSmith
       def self.html_dialog(title:, html:, width: 420, height: 360, preferences_key: nil, &block)
         dialog = UI::HtmlDialog.new(
           dialog_title: title,
-          preferences_key: preferences_key || "OSF_#{title}",
+          preferences_key: preferences_key || "#{default_state_namespace}_#{title}",
           scrollable: true,
           resizable: true,
           width: width,
@@ -309,6 +314,8 @@ module BobSmith
         if block
           dialog.add_action_callback("osf_callback") { |_, *args| block.call(*args) }
         end
+        (@open_dialogs ||= []) << dialog
+        dialog.set_on_closed { @open_dialogs.delete(dialog) }
         dialog.set_html(html)
         dialog.show
         dialog
@@ -446,7 +453,7 @@ module BobSmith
       def self.registry_when_ready(&block)
         (@registry_pending ||= []) << block
         registry_flush_pending
-        registry_start_watcher
+        registry_start_watcher unless @registry_pending.empty?
         nil
       end
 
@@ -611,8 +618,13 @@ module BobSmith
       #
       def self.add_menu_item(submenu_name, item_name, &block)
         extensions_menu = UI.menu("Extensions")
-        submenu = extensions_menu.add_submenu(submenu_name)
-        submenu.add_item(item_name, &block)
+        if submenu_name && !submenu_name.empty?
+          @submenus ||= {}
+          submenu = (@submenus[submenu_name] ||= extensions_menu.add_submenu(submenu_name))
+          submenu.add_item(item_name, &block)
+        else
+          extensions_menu.add_item(item_name, &block)
+        end
       end
 
       # =========================================================================

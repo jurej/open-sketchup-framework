@@ -14,10 +14,10 @@ module JaneDoe
     # -----------------------------------------------------------------------
 
     # PURE QUERY: returns matching faces without touching the selection,
-    # starting an undo operation, or showing UI beyond error handling.
+    # starting an undo operation, or showing UI dialogs.
     # Other plugins can call this safely inside their own transactions.
     def self.faces_by_area(min_area:, max_area:)
-      model = Helpers.require_model
+      model = Sketchup.active_model
       return [] unless model
 
       Helpers.get_faces(model.active_entities).select do |face|
