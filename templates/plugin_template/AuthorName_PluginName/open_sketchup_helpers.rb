@@ -267,6 +267,23 @@ module AuthorName
         end
       end
 
+      # Parse a user-entered length string (e.g. "250mm", "2' 6\"", "1.5m") or
+      # numeric value into SketchUp internal inches (Length/Float) using the
+      # active model's unit rules. Returns `default` if the string is invalid.
+      def self.parse_length(value, default: nil)
+        return default if value.nil?
+        return value.to_l if value.respond_to?(:to_l)
+
+        value.to_s.strip.to_l
+      rescue ArgumentError
+        default
+      end
+
+      # Format an inch length according to the active model's unit settings.
+      def self.format_length(length_inches)
+        Sketchup.format_length(length_inches)
+      end
+
       # =========================================================================
       # INPUT DIALOG HELPERS
       # =========================================================================
@@ -321,6 +338,18 @@ module AuthorName
         dialog
       end
 
+      # Escape special HTML characters so entity, material, or tag names can be
+      # safely interpolated into html_dialog or Hub panel markup.
+      def self.escape_html(text)
+        text.to_s.gsub(/[&<>"']/, {
+          "&" => "&amp;",
+          "<" => "&lt;",
+          ">" => "&gt;",
+          '"' => "&quot;",
+          "'" => "&#39;"
+        })
+      end
+
       # =========================================================================
       # MATERIAL HELPERS
       # =========================================================================
@@ -355,6 +384,27 @@ module AuthorName
         end
       end
       private_class_method :default_material_name
+
+      # =========================================================================
+      # TAG (LAYER) HELPERS
+      # =========================================================================
+      # NOTE: SketchUp UI calls them "Tags", but the Ruby API still uses
+      # `model.layers` and `entity.layer=`. Always use these helpers instead of
+      # calling non-existent `model.tags` / `entity.tag=`.
+
+      # Find or create a tag (Sketchup::Layer) by name.
+      def self.ensure_tag(model, tag_name)
+        name = tag_name.to_s
+        model.layers[name] || model.layers.add(name)
+      end
+
+      # Assign a tag (creating it if needed) to one entity or an Array of entities.
+      def self.assign_tag(model, entities, tag_name)
+        tag = ensure_tag(model, tag_name)
+        list = entities.is_a?(Array) ? entities : [entities]
+        list.each { |e| e.layer = tag }
+        tag
+      end
 
       # =========================================================================
       # MIDDLEWARE BUS (DELEGATES TO OpenSketchUp::Registry)
@@ -493,18 +543,18 @@ module AuthorName
       #   Helpers.registry_on("geom.walls_created") { |payload| update_takeoff(payload[:count]) }
       #   Helpers.registry_emit("geom.walls_created", count: 4, entities: ids)
       #
-      def self.registry_on(topic, &block)
+      def self.registry_on(topic, id: nil, &block)
         registry_flush_pending
         return nil unless defined?(OpenSketchUp::Registry)
 
-        OpenSketchUp::Registry.subscribe(topic, &block)
+        OpenSketchUp::Registry.subscribe(topic, id: id, &block)
       end
 
-      def self.registry_off(topic, callable)
+      def self.registry_off(topic, callable = nil, id: nil)
         registry_flush_pending
         return nil unless defined?(OpenSketchUp::Registry)
 
-        OpenSketchUp::Registry.unsubscribe(topic, callable)
+        OpenSketchUp::Registry.unsubscribe(topic, callable, id: id)
       end
 
       def self.registry_emit(topic, **payload)
@@ -667,6 +717,36 @@ module AuthorName
 
       def self.get_attribute(entity, key, default: nil, dict_name: "open_sketchup")
         entity.get_attribute(dict_name, key, default)
+      end
+
+      # =========================================================================
+      # PERSISTENT SETTINGS HELPERS
+      # =========================================================================
+      # Wraps Sketchup.write_default / read_default, automatically namespaced to
+      # this plugin and JSON-encoded so hashes, arrays, booleans, and strings
+      # survive Windows Registry and macOS plist serialization identically.
+      #
+      # Usage:
+      #   Helpers.write_setting("last_width_mm", 250.0)
+      #   width = Helpers.read_setting("last_width_mm", default: 100.0)
+      #
+      def self.write_setting(key, value, section: nil)
+        require "json"
+        section ||= default_state_namespace
+        Sketchup.write_default(section.to_s, key.to_s, JSON.generate([value]))
+        value
+      end
+
+      def self.read_setting(key, default: nil, section: nil)
+        require "json"
+        section ||= default_state_namespace
+        raw = Sketchup.read_default(section.to_s, key.to_s, nil)
+        return default if raw.nil?
+
+        parsed = JSON.parse(raw.to_s)
+        parsed.is_a?(Array) && parsed.length == 1 ? parsed[0] : parsed
+      rescue StandardError
+        raw
       end
     end
   end

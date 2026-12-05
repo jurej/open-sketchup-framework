@@ -24,6 +24,8 @@ module OpenSketchUp
     @providers   ||= Hash.new { |hash, key| hash[key] = {} }
     # topic => [callable, ...]
     @subscribers ||= Hash.new { |hash, key| hash[key] = [] }
+    # topic => { id_str => callable } (for reload-safe deduplication)
+    @subscriber_ids ||= Hash.new { |hash, key| hash[key] = {} }
     # namespace => { key => value }
     @state       ||= Hash.new { |hash, key| hash[key] = {} }
     # panel_id => entry
@@ -130,21 +132,44 @@ module OpenSketchUp
     # =====================================================================
 
     # Subscribe a callable (or block) to a topic. The callable receives the
-    # payload Hash as a single argument.
-    def self.subscribe(topic, callable: nil, &block)
+    # payload Hash as a single argument. Pass `id:` (e.g. your plugin name)
+    # so reloading your plugin replaces the existing listener instead of
+    # registering a duplicate.
+    def self.subscribe(topic, callable: nil, id: nil, &block)
       subscriber = callable || block
       raise ArgumentError, 'OpenSketchUp::Registry: subscribe requires a callable or block.' unless subscriber
 
-      @subscribers[topic.to_s] << subscriber
+      key = topic.to_s
+      if id
+        id_key = id.to_s
+        ids = @subscriber_ids[key]
+        if (previous = ids[id_key])
+          @subscribers.fetch(key, []).delete(previous)
+        end
+        ids[id_key] = subscriber
+      end
+
+      @subscribers[key] << subscriber
       subscriber
     end
 
-    def self.unsubscribe(topic, callable)
+    def self.unsubscribe(topic, callable = nil, id: nil)
       key = topic.to_s
       subs = @subscribers.fetch(key, nil)
       return nil unless subs
 
+      ids = @subscriber_ids.fetch(key, nil)
+      if id && ids
+        callable ||= ids.delete(id.to_s)
+        @subscriber_ids.delete(key) if ids.empty?
+      end
+      return nil unless callable
+
       removed = subs.delete(callable)
+      if ids
+        ids.delete_if { |_, sub| sub.equal?(callable) }
+        @subscriber_ids.delete(key) if ids.empty?
+      end
       @subscribers.delete(key) if subs.empty?
       removed
     end
@@ -271,13 +296,15 @@ module OpenSketchUp
       @panels.dup
     end
 
+    BUS_EXPLORER_ID = '__bus_explorer__'.freeze
+
     # Open the shared hub dialog (or bring it to front and refresh its panel
     # list if already open). Retains @hub_dialog so Ruby GC does not close the
     # window while it is open.
     def self.show_hub
       require 'json'
 
-      index = @panels.values.map { |p| { id: p[:id], title: p[:title] } }
+      index = hub_panel_index
       if @hub_dialog && @hub_dialog.visible?
         @hub_dialog.execute_script("OSFHub.setPanels(#{JSON.generate(index)})")
         @hub_dialog.bring_to_front
@@ -289,14 +316,15 @@ module OpenSketchUp
         preferences_key: 'OpenSketchUp_Hub',
         scrollable: true,
         resizable: true,
-        width: 620,
-        height: 480,
+        width: 660,
+        height: 500,
         style: UI::HtmlDialog::STYLE_DIALOG
       )
 
       dialog.add_action_callback('osf_open_panel') do |_, panel_id|
-        panel = @panels[panel_id.to_s]
-        html = if panel
+        html = if panel_id.to_s == BUS_EXPLORER_ID
+                 bus_explorer_html
+               elsif (panel = @panels[panel_id.to_s])
                  panel[:html].respond_to?(:call) ? panel[:html].call : panel[:html]
                else
                  '<p>Panel not found.</p>'
@@ -422,30 +450,143 @@ module OpenSketchUp
     end
     private_class_method :decrement_operation
 
+    def self.hub_panel_index
+      [{ id: BUS_EXPLORER_ID, title: 'Bus Explorer' }] +
+        @panels.values.map { |p| { id: p[:id], title: p[:title] } }
+    end
+    private_class_method :hub_panel_index
+
+    def self.escape_html(text)
+      text.to_s.gsub(/[&<>"']/, {
+        '&' => '&amp;',
+        '<' => '&lt;',
+        '>' => '&gt;',
+        '"' => '&quot;',
+        "'" => '&#39;'
+      })
+    end
+    private_class_method :escape_html
+
+    def self.bus_explorer_html
+      require 'json'
+      cat = catalog
+      caps_html = if cat[:capabilities].empty?
+                    '<p class="muted">No capabilities registered yet.</p>'
+                  else
+                    rows = cat[:capabilities].flat_map do |cap_id, entries|
+                      entries.map do |e|
+                        params = e[:parameters] ? escape_html(JSON.generate(e[:parameters])) : '—'
+                        "<tr><td><code>#{escape_html(cap_id)}</code></td>" \
+                        "<td>#{escape_html(e[:provider])}</td>" \
+                        "<td>#{escape_html(e[:version])}</td>" \
+                        "<td><code>#{params}</code></td></tr>"
+                      end
+                    end.join
+                    '<table><thead><tr><th>Capability</th><th>Provider</th>' \
+                    "<th>Version</th><th>Parameters</th></tr></thead><tbody>#{rows}</tbody></table>"
+                  end
+
+      topics_html = if cat[:topics].empty?
+                      '<span class="muted">None</span>'
+                    else
+                      cat[:topics].map { |t| "<code>#{escape_html(t)}</code>" }.join(', ')
+                    end
+
+      state_html = if cat[:state_namespaces].empty?
+                     '<span class="muted">None</span>'
+                   else
+                     cat[:state_namespaces].map { |ns| "<code>#{escape_html(ns)}</code>" }.join(', ')
+                   end
+
+      catalog_json = escape_html(JSON.pretty_generate(cat))
+      <<~HTML
+        <div class="explorer">
+          <div class="explorer-header">
+            <h2>Open SketchUp Bus <small>v#{escape_html(VERSION)}</small></h2>
+            <div class="actions">
+              <button onclick="OSFHub.open('#{BUS_EXPLORER_ID}')">Refresh</button>
+              <button onclick="OSFHub.copyById('osf-catalog-json', this)">Copy Catalog JSON</button>
+            </div>
+          </div>
+          <h3>Capabilities (#{cat[:capabilities].length})</h3>
+          #{caps_html}
+          <h3>Event Topics (#{cat[:topics].length})</h3>
+          <p>#{topics_html}</p>
+          <h3>Shared State Namespaces (#{cat[:state_namespaces].length})</h3>
+          <p>#{state_html}</p>
+          <details>
+            <summary>Raw Catalog JSON (for AI prompts)</summary>
+            <pre id="osf-catalog-json">#{catalog_json}</pre>
+          </details>
+        </div>
+      HTML
+    end
+    private_class_method :bus_explorer_html
+
     def self.hub_html(panels)
       index = JSON.generate(panels).gsub('</', '<\/')
+      initial_html = JSON.generate(bus_explorer_html).gsub('</', '<\/')
       <<~HTML
         <!DOCTYPE html>
         <html>
         <head>
           <meta charset="utf-8">
           <style>
-            body { font-family: system-ui, sans-serif; margin: 0; display: flex; height: 100vh; }
+            body { font-family: system-ui, sans-serif; margin: 0; display: flex; height: 100vh; font-size: 13px; }
             nav { width: 180px; background: #2b2b2b; color: #ddd; padding: 8px; overflow-y: auto; }
             nav button { display: block; width: 100%; margin: 4px 0; padding: 8px;
                          text-align: left; border: 0; border-radius: 4px; cursor: pointer; }
             nav p.empty { font-size: 12px; color: #aaa; padding: 8px 4px; margin: 0; }
             main { flex: 1; padding: 16px; overflow-y: auto; }
+            .explorer-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+            .explorer-header h2 { margin: 0; font-size: 16px; }
+            .explorer-header .actions button { margin-left: 6px; padding: 5px 10px; cursor: pointer; }
+            table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; font-size: 12px; }
+            th, td { border: 1px solid #ddd; padding: 6px; text-align: left; vertical-align: top; }
+            th { background: #f5f5f5; }
+            .muted { color: #666; }
+            pre { background: #f6f8fa; padding: 10px; border-radius: 4px; overflow-x: auto; font-size: 11px; }
           </style>
         </head>
         <body>
           <nav id="nav"></nav>
-          <main id="content"><p>Select a panel on the left.</p></main>
+          <main id="content"></main>
           <script>
             window.OSFHub = {
               render: function (html) { document.getElementById('content').innerHTML = html; },
+              open: function (panelId) { sketchup.osf_open_panel(panelId); },
               send: function (panelId, payload) {
                 sketchup.osf_panel_msg(panelId, JSON.stringify(payload || {}));
+              },
+              copyById: function (elId, btn) {
+                var el = document.getElementById(elId);
+                if (!el) return;
+                var text = el.textContent;
+                var done = function () {
+                  if (!btn) return;
+                  var prev = btn.textContent;
+                  btn.textContent = 'Copied!';
+                  setTimeout(function () { btn.textContent = prev; }, 1200);
+                };
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                  navigator.clipboard.writeText(text).then(done).catch(function () {
+                    OSFHub._fallbackCopy(text);
+                    done();
+                  });
+                } else {
+                  OSFHub._fallbackCopy(text);
+                  done();
+                }
+              },
+              _fallbackCopy: function (text) {
+                var ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                try { document.execCommand('copy'); } catch (e) {}
+                document.body.removeChild(ta);
               },
               setPanels: function (panels) {
                 var nav = document.getElementById('nav');
@@ -466,6 +607,7 @@ module OpenSketchUp
               }
             };
             OSFHub.setPanels(#{index});
+            OSFHub.render(#{initial_html});
           </script>
         </body>
         </html>

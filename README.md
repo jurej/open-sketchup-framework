@@ -227,7 +227,9 @@ open-sketchup-framework/
 │   └── OpenSketchUp_Registry_v0.3.0.rbz  # Ready-to-install Registry package
 ├── scripts/
 │   ├── build_rbz.py               # Cross-platform .rbz builder (Python)
-│   └── build_rbz.ps1              # Windows PowerShell .rbz builder
+│   ├── build_rbz.ps1              # Windows PowerShell .rbz builder
+│   ├── new_plugin.py              # One-command plugin scaffolder (+ optional .rbz)
+│   └── run_tests.rb               # Headless Minitest verification suite
 ├── examples/
 │   ├── face_selector/             # Complete example: Select Faces by Area
 │   └── face_colorizer/            # Complete example: uses registry to find selector

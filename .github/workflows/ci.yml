@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.2'
+
+      - name: Check Ruby syntax
+        run: find . -name '*.rb' -exec ruby -c {} +
+
+      - name: Run headless Minitest suite
+        run: ruby scripts/run_tests.rb
+
+      - name: Build and verify .rbz package
+        run: |
+          python3 scripts/build_rbz.py
+          python3 -c "
+          import zipfile
+          with zipfile.ZipFile('dist/OpenSketchUp_Registry_v0.3.0.rbz') as z:
+              names = z.namelist()
+              assert 'OpenSketchUp_Registry.rb' in names, names
+              assert 'OpenSketchUp_Registry/main.rb' in names, names
+              assert all('\\\\' not in n for n in names), f'Backslash in ZIP: {names}'
+          print('RBZ verified:', names)
+          "
+
+      - name: Smoke-test plugin scaffolder
+        run: |
+          python3 scripts/new_plugin.py SmokeTest SampleTool --out /tmp/osf_smoke --rbz
+          find /tmp/osf_smoke -name '*.rb' -exec ruby -c {} +

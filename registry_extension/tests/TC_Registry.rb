@@ -7,6 +7,7 @@ module OpenSketchUp
       def setup
         Registry.instance_variable_set(:@providers, Hash.new { |h, k| h[k] = {} })
         Registry.instance_variable_set(:@subscribers, Hash.new { |h, k| h[k] = [] })
+        Registry.instance_variable_set(:@subscriber_ids, Hash.new { |h, k| h[k] = {} })
         Registry.instance_variable_set(:@state, Hash.new { |h, k| h[k] = {} })
         Registry.instance_variable_set(:@panels, {})
         Registry.instance_variable_set(:@op_depth, Hash.new(0))
@@ -235,6 +236,29 @@ module OpenSketchUp
         html = Registry.send(:hub_html, [{ id: 'p', title: '</script><img src=x>' }])
         refute_includes(html, '</script><img')
         assert_includes(html, '<\/script><img')
+      end
+
+      def test_subscribe_with_id_replaces_previous_listener
+        Registry.instance_variable_set(:@subscriber_ids, Hash.new { |h, k| h[k] = {} })
+        hits = []
+        Registry.subscribe('reload.topic', id: 'Plugin::A') { hits << :first }
+        Registry.subscribe('reload.topic', id: 'Plugin::A') { hits << :second }
+
+        assert_equal(1, Registry.publish('reload.topic'))
+        assert_equal([:second], hits)
+
+        Registry.unsubscribe('reload.topic', id: 'Plugin::A')
+        assert_equal(0, Registry.publish('reload.topic'))
+        assert_empty(Registry.catalog[:topics])
+      end
+
+      def test_bus_explorer_html_lists_and_escapes_capabilities
+        Registry.register('query.test', version: '1.0.0', provider: 'A<B>',
+                                        parameters: { x: 'Float' }, callable: proc {})
+        html = Registry.send(:bus_explorer_html)
+        assert_includes(html, 'query.test')
+        assert_includes(html, 'A&lt;B&gt;')
+        assert_includes(html, 'Copy Catalog JSON')
       end
     end
   end

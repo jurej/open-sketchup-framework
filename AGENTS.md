@@ -128,6 +128,8 @@ width, height, depth = Helpers.bounds_dimensions(entity)
 ```ruby
 inches = Helpers.to_inches(2500) # 2500mm to inches
 mm = Helpers.to_mm(inches)
+len = Helpers.parse_length("250mm", default: 0.0)   # Respects model units
+text = Helpers.format_length(len)                    # Formats in model units
 area_text = Helpers.format_area(face.area, unit: :sq_m) # e.g. "12.5 m²"
 ```
 
@@ -146,17 +148,28 @@ width, height, material = results[0].to_f, results[1].to_f, results[2]
 
 ### HTML Dialogs (SketchUp 2017+)
 For anything beyond a few text fields, use `Helpers.html_dialog` — NEVER the
-deprecated `UI::WebDialog`:
+deprecated `UI::WebDialog`. Always escape model/entity names with `Helpers.escape_html`:
 ```ruby
-Helpers.html_dialog(title: "My Panel", html: "<button onclick='sketchup.osf_callback(42)'>Go</button>") do |value|
+safe_name = Helpers.escape_html(entity.name)
+Helpers.html_dialog(title: "My Panel", html: "<button onclick='sketchup.osf_callback(42)'>#{safe_name}</button>") do |value|
   do_something(value)  # Ruby callback from JS
 end
 ```
 
-### Material/Color
+### Material/Color & Tags (Layers)
 ```ruby
 Helpers.apply_color(model, faces, [255, 0, 0])  # RGB array
 Helpers.apply_color(model, faces, "Red")         # Color name
+
+# SketchUp UI calls them "Tags", but the Ruby API uses model.layers / entity.layer=
+Helpers.assign_tag(model, faces, "Walls")        # Creates tag if missing
+```
+
+### Persistent Plugin Settings
+```ruby
+# Automatically namespaced to your plugin & JSON-encoded (safe on Windows & macOS)
+Helpers.write_setting("last_width_mm", 250.0)
+width = Helpers.read_setting("last_width_mm", default: 100.0)
 ```
 
 ### Capability Registry (Inter-Plugin Communication)
