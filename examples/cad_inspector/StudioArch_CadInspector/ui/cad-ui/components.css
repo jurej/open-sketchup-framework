@@ -939,8 +939,8 @@
 
 .cad-vec3__item {
   display: flex;
-  align-items: center;
-  gap: 3px;
+  align-items: stretch;
+  gap: 0;
   min-width: 0;
 }
 
@@ -948,15 +948,28 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: var(--control-height-sm);
+  width: 18px;
+  min-height: var(--control-height-sm);
+  padding-left: 1px;
   flex-shrink: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   font-weight: 700;
   color: #ffffff;
   user-select: none;
+}
+
+.cad-vec3__item > cad-number-input {
+  flex: 1 1 auto;
+  --cad-input-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  --cad-input-border-left-width: 0;
+}
+
+.cad-vec3__item > .cad-input {
+  flex: 1 1 auto;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  border-left-width: 0;
 }
 
 .cad-vec3__axis--x {
