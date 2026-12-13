@@ -1,5 +1,5 @@
 # Open SketchUp Framework - Helpers Module
-# Version: 0.3.0
+# Version: 0.4.0
 # Namespaced inside AuthorName::PluginName to avoid conflicts with other plugins.
 #
 # This is a copy of src/open_sketchup_helpers.rb, wrapped in your namespace.
@@ -8,7 +8,7 @@
 module AuthorName
   module PluginName
     module Helpers
-      VERSION = "0.3.0".freeze
+      VERSION = "0.4.0".freeze
 
       # =========================================================================
       # UNDO OPERATIONS
@@ -309,8 +309,10 @@ module AuthorName
 
       # Show an HTML dialog (SketchUp 2017+). Prefer this over UI.inputbox for
       # anything beyond a few text fields, and NEVER use the deprecated
-      # UI::WebDialog. `block` receives arguments sent from JS via
-      # `sketchup.osf_callback(arg1, arg2, ...)`. Returns the dialog.
+      # UI::WebDialog. Pass either `html:` (inline HTML) or `file:` (local path).
+      # `block` receives arguments sent from JS via `sketchup.osf_callback(...)`,
+      # and `callbacks:` registers additional named callbacks `{ "apply" => proc }`.
+      # Returns the dialog.
       #
       # Usage:
       #   dialog = OpenSketchUpHelpers.html_dialog(
@@ -318,8 +320,21 @@ module AuthorName
       #     html: "<button onclick='sketchup.osf_callback(42)'>Go</button>"
       #   ) { |value| do_something(value) }
       #
-      def self.html_dialog(title:, html:, width: 420, height: 360, preferences_key: nil, &block)
-        dialog = UI::HtmlDialog.new(
+      #   dialog = OpenSketchUpHelpers.html_dialog(
+      #     title: "Inspector",
+      #     file: File.join(__dir__, "ui", "dialog.html"),
+      #     width: 300,
+      #     height: 480,
+      #     min_width: 260,
+      #     callbacks: { "apply" => ->(json) { apply_params(json) } }
+      #   )
+      #
+      def self.html_dialog(title:, html: nil, file: nil, width: 420, height: 360,
+                           min_width: nil, max_width: nil, preferences_key: nil,
+                           callbacks: nil, &block)
+        raise ArgumentError, "html_dialog requires either html: or file:" if html.nil? && file.nil?
+
+        opts = {
           dialog_title: title,
           preferences_key: preferences_key || "#{default_state_namespace}_#{title}",
           scrollable: true,
@@ -327,16 +342,104 @@ module AuthorName
           width: width,
           height: height,
           style: UI::HtmlDialog::STYLE_DIALOG
-        )
+        }
+        opts[:min_width] = min_width unless min_width.nil?
+        opts[:max_width] = max_width unless max_width.nil?
+
+        dialog = UI::HtmlDialog.new(opts)
         if block
           dialog.add_action_callback("osf_callback") { |_, *args| block.call(*args) }
         end
+        if callbacks.is_a?(Hash)
+          callbacks.each do |name, cb|
+            dialog.add_action_callback(name.to_s) { |_, *args| cb.call(*args) }
+          end
+        end
         (@open_dialogs ||= []) << dialog
         dialog.set_on_closed { @open_dialogs.delete(dialog) }
-        dialog.set_html(html)
+        if file
+          dialog.set_file(file)
+        else
+          dialog.set_html(html)
+        end
         dialog.show
         dialog
       end
+
+      # Show a Precision CAD styled HtmlDialog from an inline `body:` HTML fragment.
+      # Automatically inlines tokens.css, base.css, components.css, and
+      # cad-controls.js so `set_html` works cleanly without broken @import paths.
+      #
+      # Usage:
+      #   OpenSketchUpHelpers.cad_dialog(
+      #     title: "Quick Extrude",
+      #     body: '<div class="cad-panel"><div class="cad-panel__body">...</div></div>'
+      #   ) { |val| do_something(val) }
+      #
+      def self.cad_dialog(title:, body:, theme: "light", width: 300, height: 500,
+                          min_width: 260, max_width: 480, ui_dir: nil,
+                          theme_css: nil, preferences_key: nil, callbacks: nil, &block)
+        resolved_dir = resolve_cad_ui_dir(ui_dir)
+        css_parts = []
+        js_code = ""
+
+        if resolved_dir
+          %w[tokens.css base.css components.css theme.css].each do |fname|
+            path = File.join(resolved_dir, fname)
+            css_parts << File.read(path, encoding: "UTF-8") if File.file?(path)
+          end
+          js_path = File.join(resolved_dir, "cad-controls.js")
+          js_code = File.read(js_path, encoding: "UTF-8") if File.file?(js_path)
+        end
+        css_parts << theme_css.to_s if theme_css && !theme_css.to_s.empty?
+
+        safe_css = css_parts.join("\n").gsub("</style", "<\\/style")
+        safe_js = js_code.gsub("</script", "<\\/script")
+
+        full_html = <<~HTML
+          <!DOCTYPE html>
+          <html lang="en" data-theme="#{escape_html(theme)}">
+          <head>
+            <meta charset="UTF-8" />
+            <style>
+          #{safe_css}
+            </style>
+            <script defer>
+          #{safe_js}
+            </script>
+          </head>
+          <body>
+          #{body}
+          </body>
+          </html>
+        HTML
+
+        html_dialog(
+          title: title,
+          html: full_html,
+          width: width,
+          height: height,
+          min_width: min_width,
+          max_width: max_width,
+          preferences_key: preferences_key,
+          callbacks: callbacks,
+          &block
+        )
+      end
+
+      def self.resolve_cad_ui_dir(ui_dir)
+        candidates = if ui_dir
+                       [ui_dir, File.join(ui_dir, "src")]
+                     else
+                       [
+                         File.join(__dir__, "ui", "cad-ui"),
+                         File.join(__dir__, "ui"),
+                         File.expand_path("../ui/src", __dir__)
+                       ]
+                     end
+        candidates.find { |dir| File.file?(File.join(dir, "tokens.css")) }
+      end
+      private_class_method :resolve_cad_ui_dir
 
       # Escape special HTML characters so entity, material, or tag names can be
       # safely interpolated into html_dialog or Hub panel markup.

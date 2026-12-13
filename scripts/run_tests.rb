@@ -155,14 +155,17 @@ module UI
 
   class HtmlDialog
     STYLE_DIALOG = 0
-    attr_reader :opts, :scripts, :html, :shown, :brought_to_front
+    attr_reader :opts, :scripts, :html, :file, :callbacks, :shown, :brought_to_front
     def initialize(opts)
       @opts = opts
       @scripts = []
+      @callbacks = {}
       @visible = false
     end
 
-    def add_action_callback(_name, &_blk); end
+    def add_action_callback(name, &blk)
+      @callbacks[name.to_s] = blk
+    end
 
     def set_on_closed(&blk)
       @on_closed = blk
@@ -170,6 +173,10 @@ module UI
 
     def set_html(h)
       @html = h
+    end
+
+    def set_file(path)
+      @file = path
     end
 
     def show
@@ -263,6 +270,55 @@ class TC_FrameworkHeadless < Minitest::Test
     refute_includes(OpenSketchUpHelpers.instance_variable_get(:@open_dialogs), d)
   end
 
+  def test_helpers_html_dialog_supports_file_bounds_and_callbacks
+    assert_raises(ArgumentError) { OpenSketchUpHelpers.html_dialog(title: 'Empty') }
+
+    applied = nil
+    d = OpenSketchUpHelpers.html_dialog(
+      title: 'Inspector',
+      file: '/tmp/dialog.html',
+      width: 300,
+      height: 480,
+      min_width: 260,
+      max_width: 420,
+      callbacks: { 'apply' => ->(payload) { applied = payload } }
+    )
+    assert_equal('/tmp/dialog.html', d.file)
+    assert_nil(d.html)
+    assert_equal(260, d.opts[:min_width])
+    assert_equal(420, d.opts[:max_width])
+    d.callbacks['apply'].call(nil, '{"ok":true}')
+    assert_equal('{"ok":true}', applied)
+    d.close
+  end
+
+  def test_helpers_cad_dialog_inlines_ui_assets_and_theme
+    custom_css = ':root[data-theme="dark"] { --accent: #ff5500; }'
+    d = OpenSketchUpHelpers.cad_dialog(
+      title: 'Quick Extrude',
+      body: '<div class="cad-panel"><p>Body</p></div>',
+      theme: 'dark',
+      theme_css: custom_css
+    )
+    assert_includes(d.html, 'data-theme="dark"')
+    assert_includes(d.html, '--accent:')
+    assert_includes(d.html, '.cad-panel')
+    assert_includes(d.html, 'cad-number-input')
+    assert_includes(d.html, custom_css)
+    assert(d.html.index('.cad-panel') < d.html.index(custom_css), 'theme_css must follow components.css')
+    assert_includes(d.html, '<div class="cad-panel"><p>Body</p></div>')
+    d.close
+  end
+
+  def test_show_hub_uses_precision_cad_ui
+    d = OpenSketchUp::Registry.show_hub
+    assert_includes(d.html, '--accent:')
+    assert_includes(d.html, 'cad-number-input')
+    assert_includes(d.html, 'OSFHub.toggleTheme')
+    assert_includes(d.html, 'cad-empty')
+    d.close
+  end
+
   def test_helpers_escape_html
     assert_equal('&lt;b&gt;&quot;A &amp; B&quot;&#39;&lt;/b&gt;',
                  OpenSketchUpHelpers.escape_html(%(<b>"A & B"'</b>)))
@@ -306,11 +362,26 @@ class TC_FrameworkHeadless < Minitest::Test
     [
       'templates/plugin_template/AuthorName_PluginName/open_sketchup_helpers.rb',
       'examples/face_selector/JaneDoe_FaceSelector/open_sketchup_helpers.rb',
-      'examples/face_colorizer/BobSmith_FaceColorizer/open_sketchup_helpers.rb'
+      'examples/face_colorizer/BobSmith_FaceColorizer/open_sketchup_helpers.rb',
+      'examples/cad_inspector/StudioArch_CadInspector/open_sketchup_helpers.rb'
     ].each do |rel|
       copy_defs = File.readlines(File.join(ROOT, rel))
                       .map(&:strip).select { |l| l.start_with?('def ') }
       assert_equal(src_defs, copy_defs, "#{rel} is out of sync with src/open_sketchup_helpers.rb")
+    end
+  end
+
+  def test_ui_assets_are_in_sync_with_ui_src
+    src_dir = File.join(ROOT, 'ui', 'src')
+    %w[tokens.css base.css components.css cad-controls.js].each do |asset|
+      expected = File.read(File.join(src_dir, asset), encoding: 'UTF-8')
+      [
+        File.join(ROOT, 'registry_extension', 'OpenSketchUp_Registry', 'ui', asset),
+        File.join(ROOT, 'examples', 'cad_inspector', 'StudioArch_CadInspector', 'ui', 'cad-ui', asset)
+      ].each do |copy_path|
+        actual = File.read(copy_path, encoding: 'UTF-8')
+        assert_equal(expected, actual, "#{copy_path} is out of sync with ui/src/#{asset}")
+      end
     end
   end
 end

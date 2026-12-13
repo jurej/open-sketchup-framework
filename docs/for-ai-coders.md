@@ -6,7 +6,7 @@
 
 ## What This Framework Does For You
 
-When your AI knows about this framework (v0.3.0), it generates plugins that:
+When your AI knows about this framework (v0.4.0), it generates plugins that:
 
 - Actually have **undo support** (so users can Ctrl+Z safely)
 - Won't **break other plugins** (proper namespacing, no globals)
@@ -34,7 +34,7 @@ That's it. No installation, no commands, no setup.
 If you use a web-based AI (not an IDE), paste this before your request:
 
 ```text
-You are an expert SketchUp Ruby Extension developer following the Open SketchUp Framework v0.3.0 standards:
+You are an expert SketchUp Ruby Extension developer following the Open SketchUp Framework v0.4.0 standards:
 1. Always namespace everything in AuthorName::PluginName (never top-level globals or monkey-patching).
 2. Follow Extension Warehouse structure: root Plugins/AuthorName_PluginName.rb (metadata only) and Plugins/AuthorName_PluginName/main.rb.
 3. Use Sketchup.require without file extensions.
@@ -44,7 +44,7 @@ You are an expert SketchUp Ruby Extension developer following the Open SketchUp 
 7. Validate active model and selection before performing actions.
 8. Use model.active_entities (NOT model.entities) so tools work inside groups/components.
 9. Capability contracts use keyword arguments only; register pure queries as query.*.
-10. Use UI::HtmlDialog for rich UI (never the deprecated UI::WebDialog).
+10. Use Precision CAD UI (`ui/`) via `Helpers.html_dialog(file: ...)` or `Helpers.cad_dialog(body: ...)` — never `UI::WebDialog` and never `<script type="module">` over `file://`.
 ```
 
 For even better results, paste the full `AGENTS.md` content.
@@ -55,6 +55,13 @@ If you want the utility functions:
 1. Copy `src/open_sketchup_helpers.rb` into your plugin's support folder
 2. Rename the outer module to match your namespace
 3. Tell your AI: "Use the Helpers module for undo wrapping, selection, geometry, and dialogs"
+
+### Option 4: Include the Precision CAD UI System (`ui/`)
+
+If your plugin needs a rich sidebar or parameter panel:
+1. Run `python scripts/new_plugin.py YourName YourPlugin --ui` (or copy `ui/src/` into `YourPlugin/ui/cad-ui/`)
+2. Open it with `Helpers.html_dialog(title: "...", file: File.join(__dir__, "ui", "dialog.html"), width: 300, height: 480)` — or use `Helpers.cad_dialog(title: "...", body: "...")` for quick inline HTML
+3. See [`examples/cad_inspector`](../examples/cad_inspector) and [`ui/docs/INTEGRATION.md`](../ui/docs/INTEGRATION.md) for complete templates
 
 ---
 

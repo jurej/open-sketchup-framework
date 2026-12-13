@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CAD Inspector — Reference Example</title>
+  <link rel="stylesheet" href="cad-ui/tokens.css" />
+  <link rel="stylesheet" href="cad-ui/base.css" />
+  <link rel="stylesheet" href="cad-ui/components.css" />
+  <script defer src="cad-ui/cad-controls.js"></script>
+</head>
+<body>
+  <div class="cad-panel" style="height: 100vh; border: 0; border-radius: 0;">
+    <div class="cad-panel__header">
+      <span>CAD Inspector</span>
+      <div style="display:flex; align-items:center; gap:var(--space-1);">
+        <span class="cad-badge cad-badge--accent">v0.4</span>
+        <button type="button" id="theme-btn" class="cad-btn cad-btn--sm">Dark</button>
+      </div>
+    </div>
+
+    <div class="cad-panel__body">
+      <div class="cad-notice cad-notice--info">
+        Select one or more faces in SketchUp, adjust parameters, and click Apply.
+      </div>
+
+      <details class="cad-section" open>
+        <summary>Extrusion Geometry</summary>
+        <div class="cad-section__content">
+          <div class="cad-inspector-row">
+            <span class="cad-label-wrap">
+              <label class="cad-inspector-label" for="extrude-height">Height</label>
+              <cad-tooltip text="Drag horizontally to scrub. Hold Shift for 0.1× precision." shortcut="Shift">
+                <span class="cad-help-icon" tabindex="0">?</span>
+              </cad-tooltip>
+            </span>
+            <cad-number-input id="extrude-height" value="2800" unit="mm" min="10" max="50000" step="50" decimals="0"></cad-number-input>
+          </div>
+
+          <div class="cad-inspector-row">
+            <span class="cad-inspector-label">Direction</span>
+            <div class="cad-btn-group" id="dir-group" role="group" aria-label="Extrusion Direction">
+              <button type="button" class="cad-btn is-active" data-flip="false">Normal +</button>
+              <button type="button" class="cad-btn" data-flip="true">Flip −</button>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details class="cad-section" open>
+        <summary>Assignment</summary>
+        <div class="cad-section__content">
+          <div class="cad-inspector-row">
+            <label class="cad-inspector-label" for="tag-name">Tag</label>
+            <input id="tag-name" type="text" class="cad-input" value="Walls" />
+          </div>
+
+          <div class="cad-inspector-row">
+            <label class="cad-inspector-label" for="color-name">Material</label>
+            <select id="color-name" class="cad-select">
+              <option value="SteelBlue">SteelBlue</option>
+              <option value="LightGray">LightGray</option>
+              <option value="Coral">Coral</option>
+              <option value="DarkSlateGray">DarkSlateGray</option>
+            </select>
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <div class="cad-panel__footer">
+      <button type="button" class="cad-btn" id="cancel-btn">Cancel</button>
+      <button type="button" class="cad-btn cad-btn--primary" id="apply-btn">Apply</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var themeBtn = document.getElementById('theme-btn');
+      var flipDirection = false;
+
+      themeBtn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        themeBtn.textContent = next === 'dark' ? 'Light' : 'Dark';
+      });
+
+      var dirButtons = document.querySelectorAll('#dir-group .cad-btn');
+      dirButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          dirButtons.forEach(function (b) { b.classList.remove('is-active'); });
+          btn.classList.add('is-active');
+          flipDirection = btn.dataset.flip === 'true';
+        });
+      });
+
+      document.getElementById('cancel-btn').addEventListener('click', function () {
+        if (window.sketchup && window.sketchup.cancel) {
+          window.sketchup.cancel();
+        }
+      });
+
+      document.getElementById('apply-btn').addEventListener('click', function () {
+        var payload = {
+          height_mm: document.getElementById('extrude-height').valueAsNumber,
+          tag_name: document.getElementById('tag-name').value,
+          color_name: document.getElementById('color-name').value,
+          flip_direction: flipDirection
+        };
+        if (window.sketchup && window.sketchup.apply) {
+          window.sketchup.apply(JSON.stringify(payload));
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

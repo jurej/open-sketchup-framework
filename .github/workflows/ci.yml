@@ -26,10 +26,12 @@ jobs:
           python3 scripts/build_rbz.py
           python3 -c "
           import zipfile
-          with zipfile.ZipFile('dist/OpenSketchUp_Registry_v0.3.0.rbz') as z:
+          with zipfile.ZipFile('dist/OpenSketchUp_Registry_v0.4.0.rbz') as z:
               names = z.namelist()
               assert 'OpenSketchUp_Registry.rb' in names, names
               assert 'OpenSketchUp_Registry/main.rb' in names, names
+              assert 'OpenSketchUp_Registry/ui/tokens.css' in names, names
+              assert 'OpenSketchUp_Registry/ui/cad-controls.js' in names, names
               assert all('\\\\' not in n for n in names), f'Backslash in ZIP: {names}'
           print('RBZ verified:', names)
           "
@@ -37,4 +39,7 @@ jobs:
       - name: Smoke-test plugin scaffolder
         run: |
           python3 scripts/new_plugin.py SmokeTest SampleTool --out /tmp/osf_smoke --rbz
-          find /tmp/osf_smoke -name '*.rb' -exec ruby -c {} +
+          python3 scripts/new_plugin.py SmokeTest SampleUiTool --ui --out /tmp/osf_smoke_ui --rbz
+          find /tmp/osf_smoke /tmp/osf_smoke_ui -name '*.rb' -exec ruby -c {} +
+          test -f /tmp/osf_smoke_ui/SmokeTest_SampleUiTool/SmokeTest_SampleUiTool/ui/dialog.html
+          test -f /tmp/osf_smoke_ui/SmokeTest_SampleUiTool/SmokeTest_SampleUiTool/ui/cad-ui/tokens.css

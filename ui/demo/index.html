@@ -1,0 +1,2086 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Precision CAD Design System — Kitchen Sink &amp; Playground (v0.6.0)</title>
+  <link rel="stylesheet" href="../src/tokens.css?v=0.6.0" />
+  <link rel="stylesheet" href="../src/base.css?v=0.6.0" />
+  <link rel="stylesheet" href="../src/components.css?v=0.6.0" />
+  <script defer src="../src/cad-controls.js?v=0.6.0"></script>
+  <style>
+    .demo-shell {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      padding: var(--space-3);
+    }
+
+    .demo-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: var(--space-3);
+      padding: var(--space-2) var(--space-3);
+      background-color: var(--bg-panel);
+      border: var(--border-width) solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+    }
+
+    .demo-brand {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .demo-brand__title {
+      font-size: var(--text-md);
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+
+    .demo-controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: var(--space-3);
+    }
+
+    .demo-control-group {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .demo-control-label {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      user-select: none;
+    }
+
+    .demo-swatch {
+      width: 18px;
+      height: 18px;
+      padding: 0;
+      border: var(--border-width) solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+    }
+
+    .demo-swatch.is-active {
+      outline: 2px solid var(--text-primary);
+      outline-offset: 1px;
+    }
+
+    .demo-workspace {
+      display: grid;
+      grid-template-columns: var(--demo-sidebar-width, 300px) minmax(0, 1fr);
+      gap: var(--space-3);
+      align-items: start;
+      flex: 1 1 auto;
+    }
+
+    @media (max-width: 960px) {
+      .demo-workspace {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .demo-column-title {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin: 0 0 var(--space-1) 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* Simulated SketchUp HtmlDialog Sidebar */
+    .sketchup-dialog {
+      width: var(--demo-sidebar-width, 300px);
+      max-width: 100%;
+      height: 580px;
+      overflow: hidden;
+    }
+
+    .cad-slider-num {
+      width: 66px;
+      flex-shrink: 0;
+    }
+
+    #sketchup-sidebar .cad-slider-num {
+      width: 56px;
+    }
+
+    /* Live Design Tweaker Panel */
+    .tweaker-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--space-3);
+    }
+
+    @media (max-width: 1024px) {
+      .tweaker-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .tweaker-col {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      min-width: 0;
+      padding: var(--space-2);
+      background-color: var(--bg-app);
+      border: var(--border-width) solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+    }
+
+    .tweaker-col__title {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      padding-bottom: var(--space-1);
+      border-bottom: var(--border-width) solid var(--border-subtle);
+      user-select: none;
+    }
+
+    .tweaker-color-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-1);
+    }
+
+    .tweaker-color-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-1);
+      min-width: 0;
+      height: var(--control-height-sm);
+      padding: 0 var(--space-2);
+      background-color: var(--bg-input);
+      border: var(--border-width) solid var(--border-strong);
+      border-radius: var(--radius-sm);
+    }
+
+    .tweaker-color-item__label {
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      user-select: none;
+    }
+
+    .tweaker-color-item__right {
+      display: flex;
+      align-items: center;
+      gap: var(--space-1);
+      flex-shrink: 0;
+    }
+
+    .tweaker-hex {
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+    }
+
+    .tweaker-color {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 18px;
+      height: 18px;
+      padding: 0;
+      border: var(--border-width) solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .tweaker-color::-webkit-color-swatch-wrapper {
+      padding: 0;
+    }
+
+    .tweaker-color::-webkit-color-swatch {
+      border: 0;
+      border-radius: 1px;
+    }
+
+    .tweaker-export {
+      margin-top: var(--space-2);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-1);
+    }
+
+    .tweaker-export[hidden] {
+      display: none;
+    }
+
+    .tweaker-export textarea {
+      width: 100%;
+      min-height: 76px;
+      padding: var(--space-2);
+      background-color: var(--bg-input);
+      border: var(--border-width) solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      resize: vertical;
+    }
+
+    .tweaker-presets-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+      padding: var(--space-2);
+      background-color: var(--bg-app);
+      border: var(--border-width) solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+    }
+
+    .tweaker-presets-bar__group {
+      display: flex;
+      align-items: center;
+      gap: var(--space-1);
+      min-width: 0;
+    }
+
+    .tweaker-presets-bar .cad-input--sm {
+      width: 160px;
+    }
+
+    .tweaker-presets-bar .cad-select--sm {
+      width: 190px;
+    }
+
+    /* Standalone Engineering Workspace */
+    .standalone-app {
+      display: flex;
+      flex-direction: column;
+      height: 580px;
+      background-color: var(--bg-panel);
+      border: var(--border-width) solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      min-width: 0;
+    }
+
+    .standalone-app > .cad-toolbar {
+      border-left: 0;
+      border-right: 0;
+      border-top: 0;
+    }
+
+    .standalone-main {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 1fr);
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+
+    @media (max-width: 680px) {
+      .standalone-main {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .standalone-sidebar {
+      border-right: var(--border-width) solid var(--border-subtle);
+      padding: var(--space-2);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      overflow-y: auto;
+      background-color: var(--bg-panel);
+    }
+
+    .standalone-center {
+      display: grid;
+      grid-template-rows: minmax(180px, 1fr) 170px;
+      min-width: 0;
+      min-height: 0;
+    }
+
+    .cad-viewport {
+      position: relative;
+      background-color: var(--bg-app);
+      background-image:
+        linear-gradient(to right, var(--border-subtle) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--border-subtle) 1px, transparent 1px);
+      background-size: 20px 20px;
+      border-bottom: var(--border-width) solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding: var(--space-3);
+    }
+
+    .cad-viewport__hud {
+      position: absolute;
+      top: var(--space-2);
+      left: var(--space-2);
+      display: flex;
+      align-items: center;
+      gap: var(--space-1);
+      pointer-events: none;
+    }
+
+    .cad-viewport__coords {
+      position: absolute;
+      bottom: var(--space-2);
+      right: var(--space-2);
+      padding: 2px 6px;
+      background-color: var(--bg-panel);
+      border: var(--border-width) solid var(--border-subtle);
+      font-size: var(--text-xs);
+      color: var(--text-secondary);
+    }
+
+    .standalone-schedule {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      padding: var(--space-2);
+      gap: var(--space-1);
+      background-color: var(--bg-panel);
+    }
+
+    .standalone-schedule > .cad-table-wrap {
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+
+    .event-log {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      padding: var(--space-1) var(--space-3);
+      background-color: var(--bg-panel);
+      border: var(--border-width) solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+      overflow: hidden;
+    }
+
+    .event-log__value {
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-shell">
+    <!-- Top Playground Bar -->
+    <header class="demo-topbar">
+      <div class="demo-brand">
+        <span class="demo-brand__title">Precision CAD Design System</span>
+        <span class="cad-badge cad-badge--accent">v0.6.0</span>
+        <span class="cad-badge">Zero Deps</span>
+      </div>
+
+      <div class="demo-controls">
+        <button type="button" class="cad-btn cad-btn--sm is-active" id="toggle-tweaker-btn" aria-pressed="true" aria-controls="design-tweaker">Customize Tokens</button>
+
+        <div class="demo-control-group">
+          <span class="demo-control-label">Theme</span>
+          <div class="cad-btn-group cad-btn-group--auto" id="theme-switcher" role="group" aria-label="Theme Switcher">
+            <button type="button" class="cad-btn cad-btn--sm is-active" data-theme-value="light" aria-pressed="true">Light</button>
+            <button type="button" class="cad-btn cad-btn--sm" data-theme-value="dark" aria-pressed="false">Dark</button>
+          </div>
+        </div>
+
+        <div class="demo-control-group">
+          <span class="demo-control-label">Accent</span>
+          <button type="button" class="demo-swatch is-active" data-accent="#0076d1" data-accent-hover="#0064b2" data-accent-subtle="rgba(0,118,209,0.14)" style="background:#0076d1" title="CAD Blue" aria-label="CAD Blue Accent"></button>
+          <button type="button" class="demo-swatch" data-accent="#d97706" data-accent-hover="#b45309" data-accent-subtle="rgba(217,119,6,0.16)" style="background:#d97706" title="Precision Amber" aria-label="Precision Amber Accent"></button>
+          <button type="button" class="demo-swatch" data-accent="#0d9488" data-accent-hover="#0f766e" data-accent-subtle="rgba(13,148,136,0.15)" style="background:#0d9488" title="Technical Teal" aria-label="Technical Teal Accent"></button>
+          <button type="button" class="demo-swatch" data-accent="#52525b" data-accent-hover="#3f3f46" data-accent-subtle="rgba(82,82,91,0.16)" style="background:#52525b" title="Monochrome" aria-label="Monochrome Accent"></button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Live UI Design Tweaker Panel -->
+    <section class="cad-panel" id="design-tweaker" aria-label="Live UI Design Tweaker">
+      <div class="cad-panel__header">
+        <span>Live Design Token Tweaker</span>
+        <div style="display: flex; align-items: center; gap: var(--space-2);">
+          <button type="button" class="cad-btn cad-btn--sm" id="tweaker-reset">Reset Defaults</button>
+          <button type="button" class="cad-btn cad-btn--sm" id="tweaker-download-css">Download theme.css</button>
+          <button type="button" class="cad-btn cad-btn--sm cad-btn--primary" id="tweaker-copy-css">Copy CSS</button>
+        </div>
+      </div>
+
+      <div class="cad-panel__body">
+        <div class="tweaker-grid">
+          <!-- Column 1: Density & Geometry -->
+          <div class="tweaker-col">
+            <div class="tweaker-col__title">Density &amp; Geometry</div>
+
+            <div class="cad-inspector-row">
+              <span class="cad-inspector-label">Preset</span>
+              <div class="cad-btn-group" id="density-presets" role="group" aria-label="Density Presets">
+                <button type="button" class="cad-btn cad-btn--sm" data-preset="ultra" aria-pressed="false">Ultra</button>
+                <button type="button" class="cad-btn cad-btn--sm is-active" data-preset="default" aria-pressed="true">Default</button>
+                <button type="button" class="cad-btn cad-btn--sm" data-preset="roomy" aria-pressed="false">Roomy</button>
+              </div>
+            </div>
+
+            <div class="cad-inspector-row">
+              <label class="cad-inspector-label" for="tw-control-height">Control Height</label>
+              <div class="cad-slider-wrap">
+                <input id="tw-control-height" class="cad-slider" type="range" min="20" max="36" step="1" value="26" />
+                <cad-number-input id="tw-control-height-val" size="sm" class="cad-slider-num" value="26" unit="px" min="16" max="48" step="1" decimals="0" aria-label="Control Height Value"></cad-number-input>
+              </div>
+            </div>
+
+            <div class="cad-inspector-row">
+              <label class="cad-inspector-label" for="tw-radius">Corner Radius</label>
+              <div class="cad-slider-wrap">
+                <input id="tw-radius" class="cad-slider" type="range" min="0" max="10" step="1" value="10" />
+                <cad-number-input id="tw-radius-val" size="sm" class="cad-slider-num" value="10" unit="px" min="0" max="24" step="1" decimals="0" aria-label="Corner Radius Value"></cad-number-input>
+              </div>
+            </div>
+
+            <div class="cad-inspector-row">
+              <label class="cad-inspector-label" for="tw-space">Spacing Grid</label>
+              <div class="cad-slider-wrap">
+                <input id="tw-space" class="cad-slider" type="range" min="2" max="8" step="1" value="4" />
+                <cad-number-input id="tw-space-val" size="sm" class="cad-slider-num" value="4" unit="px" min="1" max="16" step="1" decimals="0" aria-label="Spacing Grid Value"></cad-number-input>
+              </div>
+            </div>
+
+            <div class="cad-inspector-row">
+              <span class="cad-inspector-label">Border Width</span>
+              <div class="cad-btn-group" id="tw-border-group" role="group" aria-label="Border Width">
+                <button type="button" class="cad-btn cad-btn--sm is-active" data-border="1" aria-pressed="true">1px</button>
+                <button type="button" class="cad-btn cad-btn--sm" data-border="2" aria-pressed="false">2px</button>
+              </div>
+            </div>
+
+            <div class="cad-inspector-row">
+              <label class="cad-inspector-label" for="tw-table-row">Table Row</label>
+              <div class="cad-slider-wrap">
+                <input id="tw-table-row" class="cad-slider" type="range" min="20" max="34" step="1" value="24" />
+                <cad-number-input id="tw-table-row-val" size="sm" class="cad-slider-num" value="24" unit="px" min="16" max="56" step="1" decimals="0" aria-label="Table Row Height Value"></cad-number-input>
+              </div>
+            </div>
+
+            <div class="cad-inspector-row">
+              <label class="cad-inspector-label" for="tw-label-width">Label Column</label>
+              <div class="cad-slider-wrap">
+                <input id="tw-label-width" class="cad-slider" type="range" min="30" max="55" step="1" value="42" />
+                <cad-number-input id="tw-label-width-val" size="sm" class="cad-slider-num" value="42" unit="%" min="20" max="70" step="1" decimals="0" aria-label="Label Column Width Value"></cad-number-input>
+              </div>
+            </div>
+          </div>
+
+          <!-- Column 2: Typography & Sidebar -->
+          <div class="tweaker-col">
+            <div class="tweaker-col__title">Typography &amp; Layout</div>
+
+            <div class="cad-inspector-row">
+              <label class="cad-inspector-label" for="tw-font-sans">UI Font</label>
+              <select id="tw-font-sans" class="cad-select cad-select--sm">
+                <option value="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">Inter / System</option>
+                <option value="'Segoe UI', Tahoma, Geneva, Verdana, sans-serif">Segoe UI / Win</option>
+                <option value="'IBM Plex Sans', 'Segoe UI', Arial, sans-serif">IBM Plex / Tech</option>
+                <option value="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">Monospace UI</option>
+              </select>
+            </div>
+
+            <div class="cad-inspector-row">
+              <label class="cad-inspector-label" for="tw-text-base">Base Font</label>
+              <div class="cad-slider-wrap">
+                <input id="tw-text-base" class="cad-slider" type="range" min="10" max="15" step="1" value="12" />
+                <cad-number-input id="tw-text-base-val" size="sm" class="cad-slider-num" value="12" unit="px" min="8" max="22" step="1" decimals="0" aria-label="Base Font Size Value"></cad-number-input>
+              </div>
+            </div>
+
+            <div class="cad-inspector-row">
+              <label class="cad-inspector-label" for="tw-text-sm">Header Font</label>
+              <div class="cad-slider-wrap">
+                <input id="tw-text-sm" class="cad-slider" type="range" min="9" max="13" step="1" value="11" />
+                <cad-number-input id="tw-text-sm-val" size="sm" class="cad-slider-num" value="11" unit="px" min="8" max="20" step="1" decimals="0" aria-label="Header Font Size Value"></cad-number-input>
+              </div>
+            </div>
+
+            <div class="cad-inspector-row">
+              <label class="cad-inspector-label" for="tw-line-height">Line Height</label>
+              <div class="cad-slider-wrap">
+                <input id="tw-line-height" class="cad-slider" type="range" min="1.1" max="1.7" step="0.05" value="1.4" />
+                <cad-number-input id="tw-line-height-val" size="sm" class="cad-slider-num" value="1.40" min="0.9" max="2.4" step="0.05" decimals="2" aria-label="Line Height Value"></cad-number-input>
+              </div>
+            </div>
+
+            <div class="cad-inspector-row">
+              <label class="cad-inspector-label" for="tw-header-tracking">Tracking</label>
+              <div class="cad-slider-wrap">
+                <input id="tw-header-tracking" class="cad-slider" type="range" min="0" max="14" step="1" value="6" />
+                <cad-number-input id="tw-header-tracking-val" size="sm" class="cad-slider-num" value="0.06" unit="em" min="-0.05" max="0.30" step="0.01" decimals="2" aria-label="Header Tracking Value"></cad-number-input>
+              </div>
+            </div>
+
+            <div class="cad-inspector-row">
+              <span class="cad-inspector-label">Header Case</span>
+              <div class="cad-btn-group" id="tw-header-case-group" role="group" aria-label="Header Case">
+                <button type="button" class="cad-btn cad-btn--sm is-active" data-case="uppercase" aria-pressed="true">UPPER</button>
+                <button type="button" class="cad-btn cad-btn--sm" data-case="none" aria-pressed="false">Normal</button>
+              </div>
+            </div>
+
+            <div class="cad-inspector-row">
+              <label class="cad-inspector-label" for="tw-sidebar-width">SketchUp Width</label>
+              <div class="cad-slider-wrap">
+                <input id="tw-sidebar-width" class="cad-slider" type="range" min="260" max="360" step="5" value="300" />
+                <cad-number-input id="tw-sidebar-width-val" size="sm" class="cad-slider-num" value="300" unit="px" min="200" max="500" step="5" decimals="0" aria-label="SketchUp Sidebar Width Value"></cad-number-input>
+              </div>
+            </div>
+          </div>
+
+          <!-- Column 3: Surface, Text & Status Colors -->
+          <div class="tweaker-col">
+            <div class="tweaker-col__title">Surface, Text &amp; Status Colors</div>
+
+            <div class="tweaker-color-grid">
+              <label class="tweaker-color-item">
+                <span class="tweaker-color-item__label">Accent</span>
+                <span class="tweaker-color-item__right">
+                  <span class="cad-num tweaker-hex" id="hex-accent">#0076d1</span>
+                  <input type="color" class="tweaker-color" id="col-accent" data-token="--accent" value="#0076d1" aria-label="Accent Color" />
+                </span>
+              </label>
+
+              <label class="tweaker-color-item">
+                <span class="tweaker-color-item__label">Accent Text</span>
+                <span class="tweaker-color-item__right">
+                  <span class="cad-num tweaker-hex" id="hex-accent-contrast">#ffffff</span>
+                  <input type="color" class="tweaker-color" id="col-accent-contrast" data-token="--accent-contrast" value="#ffffff" aria-label="Accent Text Color" />
+                </span>
+              </label>
+
+              <label class="tweaker-color-item">
+                <span class="tweaker-color-item__label">App Canvas</span>
+                <span class="tweaker-color-item__right">
+                  <span class="cad-num tweaker-hex" id="hex-bg-app">#ebebeb</span>
+                  <input type="color" class="tweaker-color" id="col-bg-app" data-token="--bg-app" value="#ebebeb" aria-label="App Canvas Color" />
+                </span>
+              </label>
+
+              <label class="tweaker-color-item">
+                <span class="tweaker-color-item__label">Panel</span>
+                <span class="tweaker-color-item__right">
+                  <span class="cad-num tweaker-hex" id="hex-bg-panel">#f5f5f5</span>
+                  <input type="color" class="tweaker-color" id="col-bg-panel" data-token="--bg-panel" value="#f5f5f5" aria-label="Panel Surface Color" />
+                </span>
+              </label>
+
+              <label class="tweaker-color-item">
+                <span class="tweaker-color-item__label">Input</span>
+                <span class="tweaker-color-item__right">
+                  <span class="cad-num tweaker-hex" id="hex-bg-input">#ffffff</span>
+                  <input type="color" class="tweaker-color" id="col-bg-input" data-token="--bg-input" value="#ffffff" aria-label="Input Surface Color" />
+                </span>
+              </label>
+
+              <label class="tweaker-color-item">
+                <span class="tweaker-color-item__label">Hover</span>
+                <span class="tweaker-color-item__right">
+                  <span class="cad-num tweaker-hex" id="hex-bg-hover">#e5e5e5</span>
+                  <input type="color" class="tweaker-color" id="col-bg-hover" data-token="--bg-hover" value="#e5e5e5" aria-label="Hover Surface Color" />
+                </span>
+              </label>
+
+              <label class="tweaker-color-item">
+                <span class="tweaker-color-item__label">Border Strong</span>
+                <span class="tweaker-color-item__right">
+                  <span class="cad-num tweaker-hex" id="hex-border-strong">#c4c4c4</span>
+                  <input type="color" class="tweaker-color" id="col-border-strong" data-token="--border-strong" value="#c4c4c4" aria-label="Strong Border Color" />
+                </span>
+              </label>
+
+              <label class="tweaker-color-item">
+                <span class="tweaker-color-item__label">Border Subtle</span>
+                <span class="tweaker-color-item__right">
+                  <span class="cad-num tweaker-hex" id="hex-border-subtle">#dedede</span>
+                  <input type="color" class="tweaker-color" id="col-border-subtle" data-token="--border-subtle" value="#dedede" aria-label="Subtle Border Color" />
+                </span>
+              </label>
+
+              <label class="tweaker-color-item">
+                <span class="tweaker-color-item__label">Primary Text</span>
+                <span class="tweaker-color-item__right">
+                  <span class="cad-num tweaker-hex" id="hex-text-primary">#18181b</span>
+                  <input type="color" class="tweaker-color" id="col-text-primary" data-token="--text-primary" value="#18181b" aria-label="Primary Text Color" />
+                </span>
+              </label>
+
+              <label class="tweaker-color-item">
+                <span class="tweaker-color-item__label">Secondary Txt</span>
+                <span class="tweaker-color-item__right">
+                  <span class="cad-num tweaker-hex" id="hex-text-secondary">#52525b</span>
+                  <input type="color" class="tweaker-color" id="col-text-secondary" data-token="--text-secondary" value="#52525b" aria-label="Secondary Text Color" />
+                </span>
+              </label>
+
+              <label class="tweaker-color-item">
+                <span class="tweaker-color-item__label">Muted Text</span>
+                <span class="tweaker-color-item__right">
+                  <span class="cad-num tweaker-hex" id="hex-text-muted">#71717a</span>
+                  <input type="color" class="tweaker-color" id="col-text-muted" data-token="--text-muted" value="#71717a" aria-label="Muted Text Color" />
+                </span>
+              </label>
+
+              <label class="tweaker-color-item">
+                <span class="tweaker-color-item__label">Success</span>
+                <span class="tweaker-color-item__right">
+                  <span class="cad-num tweaker-hex" id="hex-success">#16a34a</span>
+                  <input type="color" class="tweaker-color" id="col-success" data-token="--success" value="#16a34a" aria-label="Success Color" />
+                </span>
+              </label>
+
+              <label class="tweaker-color-item">
+                <span class="tweaker-color-item__label">Warning</span>
+                <span class="tweaker-color-item__right">
+                  <span class="cad-num tweaker-hex" id="hex-warning">#d97706</span>
+                  <input type="color" class="tweaker-color" id="col-warning" data-token="--warning" value="#d97706" aria-label="Warning Color" />
+                </span>
+              </label>
+
+              <label class="tweaker-color-item">
+                <span class="tweaker-color-item__label">Danger</span>
+                <span class="tweaker-color-item__right">
+                  <span class="cad-num tweaker-hex" id="hex-danger">#dc2626</span>
+                  <input type="color" class="tweaker-color" id="col-danger" data-token="--danger" value="#dc2626" aria-label="Danger Color" />
+                </span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="tweaker-presets-bar" aria-label="Saved Style Presets">
+          <span class="demo-control-label">Saved Styles</span>
+          <div class="tweaker-presets-bar__group">
+            <input type="text" id="preset-name-input" class="cad-input cad-input--sm" placeholder="Preset name..." aria-label="New Preset Name" />
+            <button type="button" id="btn-save-preset" class="cad-btn cad-btn--sm cad-btn--primary">Save Preset</button>
+          </div>
+          <hr class="cad-divider cad-divider--vertical" />
+          <div class="tweaker-presets-bar__group">
+            <select id="saved-preset-select" class="cad-select cad-select--sm" aria-label="Load Saved Preset">
+              <option value="">Saved presets (0)...</option>
+            </select>
+            <button type="button" id="btn-delete-preset" class="cad-btn cad-btn--sm cad-btn--danger" disabled>Delete</button>
+          </div>
+        </div>
+
+        <div class="tweaker-export" id="tweaker-export-box" hidden>
+          <div style="display: flex; align-items: center; justify-content: space-between;">
+            <span class="demo-control-label">Generated CSS Token Overrides</span>
+            <button type="button" class="cad-btn cad-btn--sm cad-btn--ghost" id="tweaker-export-close">Hide</button>
+          </div>
+          <textarea id="tweaker-export-text" readonly aria-label="Generated CSS Overrides"></textarea>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Event Output Strip -->
+    <div class="event-log" aria-live="polite">
+      <span class="cad-badge">Event</span>
+      <span class="event-log__value cad-num" id="event-readout">Ready — drag-scrub or edit any &lt;cad-number-input&gt; (Shift = 0.1×, Alt/Ctrl = 10×)</span>
+    </div>
+
+    <!-- Dual Preview Grid -->
+    <main class="demo-workspace">
+      <!-- LEFT: Simulated SketchUp HtmlDialog Sidebar -->
+      <section>
+        <div class="demo-column-title">
+          <span>SketchUp HtmlDialog Preview</span>
+          <span class="cad-num" id="sidebar-width-badge">300px</span>
+        </div>
+
+        <aside class="cad-panel sketchup-dialog" id="sketchup-sidebar" aria-label="SketchUp Wall & Roof Inspector">
+          <div class="cad-panel__header">
+            <span>Wall &amp; Roof Inspector</span>
+            <span class="cad-badge cad-badge--success">Selected: 4</span>
+          </div>
+
+          <div class="cad-panel__body">
+            <p class="cad-subtitle">Edit parametric parameters for the active SketchUp selection.</p>
+
+            <!-- Section 1: Wall Geometry -->
+            <details class="cad-section" open>
+              <summary>Wall Geometry</summary>
+              <div class="cad-section__content">
+                <div class="cad-inspector-row">
+                  <span class="cad-label-wrap">
+                    <label class="cad-inspector-label" for="wall-thickness">Thickness</label>
+                    <cad-tooltip text="Total structural wall assembly thickness excluding exterior cladding." placement="right">
+                      <span class="cad-help-icon" tabindex="0" aria-label="Wall thickness help">?</span>
+                    </cad-tooltip>
+                  </span>
+                  <cad-number-input id="wall-thickness" value="240" unit="mm" min="50" max="1000" step="10" decimals="0" aria-label="Wall Thickness"></cad-number-input>
+                </div>
+
+                <div class="cad-inspector-row">
+                  <label class="cad-inspector-label" for="wall-height">Plate Height</label>
+                  <cad-number-input id="wall-height" value="2.80" unit="m" min="1.2" max="12" step="0.05" decimals="2" aria-label="Wall Plate Height"></cad-number-input>
+                </div>
+
+                <div class="cad-inspector-row">
+                  <span class="cad-inspector-label">Justification</span>
+                  <div class="cad-btn-group" id="just-group" role="group" aria-label="Wall Justification">
+                    <button type="button" class="cad-btn cad-btn--sm" data-just="left" aria-pressed="false">Left</button>
+                    <button type="button" class="cad-btn cad-btn--sm is-active" data-just="center" aria-pressed="true">Center</button>
+                    <button type="button" class="cad-btn cad-btn--sm" data-just="right" aria-pressed="false">Right</button>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <!-- Section 2: Roof Pitch & Overhang -->
+            <details class="cad-section" open>
+              <summary>Roof Pitch &amp; Overhang</summary>
+              <div class="cad-section__content">
+                <div class="cad-inspector-row">
+                  <span class="cad-label-wrap">
+                    <label class="cad-inspector-label" for="roof-pitch">Roof Pitch</label>
+                    <cad-tooltip text="Slope angle measured from horizontal top plate. Hold Shift while dragging for 0.1° precision." placement="right">
+                      <span class="cad-help-icon" tabindex="0" aria-label="Roof pitch help">?</span>
+                    </cad-tooltip>
+                  </span>
+                  <cad-number-input id="roof-pitch" value="32.5" unit="°" min="0" max="75" step="0.5" decimals="1" aria-label="Roof Pitch"></cad-number-input>
+                </div>
+
+                <div class="cad-inspector-row">
+                  <label class="cad-inspector-label" for="eave-overhang">Eave Overhang</label>
+                  <cad-number-input id="eave-overhang" value="450" unit="mm" min="0" max="1500" step="25" decimals="0" aria-label="Eave Overhang"></cad-number-input>
+                </div>
+
+                <div class="cad-inspector-row">
+                  <label class="cad-inspector-label" for="gross-area">Net Area</label>
+                  <cad-number-input id="gross-area" value="42.50" unit="m²" min="1" max="5000" step="0.5" decimals="2" readonly aria-label="Net Area"></cad-number-input>
+                </div>
+
+                <div class="cad-inspector-row">
+                  <label class="cad-inspector-label" for="auto-mitre">Auto-Mitre</label>
+                  <input id="auto-mitre" class="cad-toggle" type="checkbox" checked />
+                </div>
+              </div>
+            </details>
+
+            <!-- Section 3: Material & Layer -->
+            <details class="cad-section" open>
+              <summary>Material &amp; Layer</summary>
+              <div class="cad-section__content">
+                <div class="cad-inspector-row">
+                  <label class="cad-inspector-label" for="wall-material">Assembly</label>
+                  <select id="wall-material" class="cad-select">
+                    <option value="clt-140">CLT 5-Ply + Mineral Wool</option>
+                    <option value="brick-240">Clay Brick 240 + EPS</option>
+                    <option value="rc-200">Reinforced Concrete 200</option>
+                    <option value="timber-stud">Timber Frame 160</option>
+                  </select>
+                </div>
+
+                <div class="cad-inspector-row">
+                  <label class="cad-inspector-label" for="tag-input">IFC Tag</label>
+                  <input id="tag-input" class="cad-input" type="text" value="A-WALL-EXT-01" />
+                </div>
+
+                <div class="cad-inspector-row">
+                  <label class="cad-inspector-label" for="insul-slider">Infill Ratio</label>
+                  <div class="cad-slider-wrap">
+                    <input id="insul-slider" class="cad-slider" type="range" min="0" max="100" value="75" />
+                    <cad-number-input id="insul-val" size="sm" class="cad-slider-num" value="75" unit="%" min="0" max="100" step="1" decimals="0" aria-label="Infill Ratio"></cad-number-input>
+                  </div>
+                </div>
+
+                <label class="cad-checkbox-label">
+                  <input type="checkbox" class="cad-checkbox" checked />
+                  <span>Lock Z-Axis Elevation</span>
+                </label>
+              </div>
+            </details>
+          </div>
+
+          <div class="cad-panel__footer">
+            <button type="button" class="cad-btn" id="btn-cancel">Cancel</button>
+            <button type="button" class="cad-btn cad-btn--primary" id="btn-apply">Apply</button>
+          </div>
+        </aside>
+      </section>
+
+      <!-- RIGHT: Standalone Engineering App Workspace -->
+      <section style="min-width: 0;">
+        <div class="demo-column-title">
+          <span>Standalone Engineering App Layout</span>
+          <span class="cad-num">Vue 3 / React Ready</span>
+        </div>
+
+        <div class="standalone-app">
+          <!-- Top Toolbar -->
+          <div class="cad-toolbar" role="toolbar" aria-label="CAD Modeling Tools">
+            <cad-tooltip text="Select" shortcut="Space" placement="bottom">
+              <button type="button" class="cad-btn cad-btn--icon is-active" data-tool="select" aria-pressed="true" aria-label="Select Tool">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 2l10 5-4.5 1.5L7 13z"/></svg>
+              </button>
+            </cad-tooltip>
+            <cad-tooltip text="Extrude Face" shortcut="E" placement="bottom">
+              <button type="button" class="cad-btn cad-btn--icon" data-tool="extrude" aria-pressed="false" aria-label="Extrude Tool">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="7" width="10" height="6"/><path d="M8 7V2m-2 2l2-2 2 2"/></svg>
+              </button>
+            </cad-tooltip>
+            <cad-tooltip text="Offset Edge" shortcut="O" placement="bottom">
+              <button type="button" class="cad-btn cad-btn--icon" data-tool="offset" aria-pressed="false" aria-label="Offset Tool">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="12" height="12"/><rect x="5" y="5" width="6" height="6"/></svg>
+              </button>
+            </cad-tooltip>
+            <cad-tooltip text="Measure Distance" shortcut="M" placement="bottom">
+              <button type="button" class="cad-btn cad-btn--icon" data-tool="measure" aria-pressed="false" aria-label="Measure Tool">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 11L11 2l3 3-9 9H2v-3z"/><path d="M6 7l1.5 1.5M8.5 4.5L10 6"/></svg>
+              </button>
+            </cad-tooltip>
+            <cad-tooltip text="Section Plane" shortcut="X" placement="bottom">
+              <button type="button" class="cad-btn cad-btn--icon" data-tool="section" aria-pressed="false" aria-label="Section Plane Tool">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 8h12"/><rect x="4" y="3" width="8" height="10" stroke-dasharray="2 2"/></svg>
+              </button>
+            </cad-tooltip>
+
+            <hr class="cad-divider cad-divider--vertical" />
+
+            <div class="cad-btn-group cad-btn-group--auto" id="view-mode-group" role="group" aria-label="Viewport Projection">
+              <button type="button" class="cad-btn cad-btn--sm" data-view="Plan" aria-pressed="false">Plan</button>
+              <button type="button" class="cad-btn cad-btn--sm is-active" data-view="Section" aria-pressed="true">Section</button>
+              <button type="button" class="cad-btn cad-btn--sm" data-view="Iso 3D" aria-pressed="false">Iso 3D</button>
+            </div>
+
+            <div style="margin-left: auto; display: flex; gap: var(--space-1);">
+              <button type="button" class="cad-btn cad-btn--sm cad-btn--ghost">Reset View</button>
+              <button type="button" class="cad-btn cad-btn--sm cad-btn--danger">Clear</button>
+            </div>
+          </div>
+
+          <!-- Split Workspace -->
+          <div class="standalone-main">
+            <!-- Left Mini Inspector -->
+            <div class="standalone-sidebar">
+              <div class="cad-panel__header" style="padding: 0 0 var(--space-1) 0; border-bottom-color: var(--border-subtle);">
+                <span>Grid &amp; Snap</span>
+              </div>
+
+              <div class="cad-inspector-row">
+                <label class="cad-inspector-label" for="snap-grid">Grid Step</label>
+                <cad-number-input id="snap-grid" size="sm" value="50" unit="mm" min="1" max="1000" step="5" decimals="0"></cad-number-input>
+              </div>
+
+              <div class="cad-inspector-row">
+                <label class="cad-inspector-label" for="angle-snap">Angle Snap</label>
+                <cad-number-input id="angle-snap" size="sm" value="15.0" unit="°" min="1" max="90" step="1" decimals="1"></cad-number-input>
+              </div>
+
+              <div class="cad-inspector-row">
+                <label class="cad-inspector-label" for="ortho-toggle">Ortho Lock</label>
+                <input id="ortho-toggle" class="cad-toggle" type="checkbox" checked />
+              </div>
+
+              <hr class="cad-divider" />
+
+              <div class="cad-panel__header" style="padding: 0 0 var(--space-1) 0;">
+                <span>Loads (kN)</span>
+              </div>
+
+              <div class="cad-inspector-row">
+                <label class="cad-inspector-label" for="dead-load">Dead Load</label>
+                <cad-number-input id="dead-load" size="sm" value="1.85" unit="kN/m²" min="0" max="50" step="0.05" decimals="2"></cad-number-input>
+              </div>
+
+              <div class="cad-inspector-row">
+                <label class="cad-inspector-label" for="snow-load">Snow Load</label>
+                <cad-number-input id="snow-load" size="sm" value="1.20" unit="kN/m²" min="0" max="20" step="0.05" decimals="2"></cad-number-input>
+              </div>
+            </div>
+
+            <!-- Center: Viewport + Quantity Schedule -->
+            <div class="standalone-center">
+              <!-- Live Technical Section Viewport -->
+              <div class="cad-viewport">
+                <div class="cad-viewport__hud">
+                  <span class="cad-badge cad-badge--accent" id="viewport-mode-badge">Section</span>
+                  <span class="cad-badge" id="viewport-just-badge">Center Justified</span>
+                </div>
+
+                <svg id="section-svg" width="320" height="150" viewBox="0 0 320 150" aria-label="Live Structural Section Diagram">
+                  <!-- Ground line -->
+                  <line x1="20" y1="132" x2="300" y2="132" stroke="var(--border-strong)" stroke-width="1" stroke-dasharray="4 3" />
+                  <!-- Left & Right Walls -->
+                  <rect id="svg-wall-l" x="72" y="72" width="14" height="60" fill="var(--bg-input)" stroke="var(--text-primary)" stroke-width="1.25" />
+                  <rect id="svg-wall-r" x="234" y="72" width="14" height="60" fill="var(--bg-input)" stroke="var(--text-primary)" stroke-width="1.25" />
+                  <!-- Roof Gable -->
+                  <polygon id="svg-roof" points="48,72 160,22 272,72 260,72 160,30 60,72" fill="var(--accent-subtle)" stroke="var(--accent)" stroke-width="1.5" />
+                  <!-- Dimension callout -->
+                  <line x1="44" y1="72" x2="44" y2="132" stroke="var(--text-muted)" stroke-width="1" />
+                  <text id="svg-dim-h" x="38" y="105" text-anchor="end" fill="var(--text-secondary)" font-family="var(--font-mono)" font-size="10">2.80m</text>
+                  <text id="svg-dim-p" x="160" y="56" text-anchor="middle" fill="var(--accent)" font-family="var(--font-mono)" font-size="10">32.5°</text>
+                </svg>
+
+                <div class="cad-viewport__coords cad-num">X: 0.000 &nbsp; Y: 0.000 &nbsp; Z: 2.800 m</div>
+              </div>
+
+              <!-- Compact Quantity Takeoff / BOM Schedule -->
+              <div class="standalone-schedule">
+                <div style="display:flex; align-items:center; justify-content:space-between;">
+                  <span class="demo-control-label">Quantity Takeoff Schedule</span>
+                  <span class="cad-num" style="font-size: var(--text-sm); color: var(--text-muted);">Units: metric (mm / m²)</span>
+                </div>
+
+                <div class="cad-table-wrap">
+                  <table class="cad-table">
+                    <thead>
+                      <tr>
+                        <th>Element ID</th>
+                        <th>Assembly</th>
+                        <th class="is-num">Thk (mm)</th>
+                        <th class="is-num">Height (m)</th>
+                        <th class="is-num">Area (m²)</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td class="cad-num">W-01</td>
+                        <td>Exterior North Wall</td>
+                        <td class="is-num" id="bom-thk">240</td>
+                        <td class="is-num" id="bom-h">2.80</td>
+                        <td class="is-num" id="bom-area">42.50</td>
+                        <td><span class="cad-badge cad-badge--success">Verified</span></td>
+                      </tr>
+                      <tr>
+                        <td class="cad-num">W-02</td>
+                        <td>Exterior South Wall</td>
+                        <td class="is-num">240</td>
+                        <td class="is-num">2.80</td>
+                        <td class="is-num">38.10</td>
+                        <td><span class="cad-badge cad-badge--success">Verified</span></td>
+                      </tr>
+                      <tr>
+                        <td class="cad-num">R-01</td>
+                        <td>Pitched Roof Truss</td>
+                        <td class="is-num">300</td>
+                        <td class="is-num">1.92</td>
+                        <td class="is-num">96.40</td>
+                        <td><span class="cad-badge cad-badge--warning">Check Pitch</span></td>
+                      </tr>
+                      <tr>
+                        <td class="cad-num">F-01</td>
+                        <td>Foundation Slab</td>
+                        <td class="is-num">250</td>
+                        <td class="is-num">0.25</td>
+                        <td class="is-num">84.00</td>
+                        <td><span class="cad-badge">Locked</span></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Status Bar -->
+          <footer class="cad-status-bar">
+            <div class="cad-status-bar__group">
+              <span class="cad-status-bar__item"><strong>Tool:</strong> <span id="status-tool">Select</span></span>
+              <span class="cad-status-bar__item"><strong>Snap:</strong> <span class="cad-num">50 mm</span></span>
+              <span class="cad-status-bar__item"><strong>Layer:</strong> A-WALL-EXT</span>
+            </div>
+            <div class="cad-status-bar__group">
+              <span class="cad-status-bar__item cad-num">60 FPS</span>
+              <span class="cad-status-bar__item">Ready</span>
+            </div>
+          </footer>
+        </div>
+      </section>
+    </main>
+
+    <!-- SketchUp & CAD Developer Component Kit Showcase -->
+    <section class="cad-panel" id="component-kit" aria-label="SketchUp and CAD Component Kit">
+      <div class="cad-panel__header">
+        <span>SketchUp &amp; CAD Component Kit</span>
+        <span class="cad-subtitle">Subtitles, inline tooltips, R/G/B vectors, notices, progress &amp; entity info</span>
+      </div>
+
+      <div class="cad-panel__body">
+        <div class="tweaker-grid">
+          <!-- Card 1: Tabs, Subtitles, Hints, Tooltips & X/Y/Z Vector -->
+          <div class="tweaker-col">
+            <div class="tweaker-col__title">Tabs, Subtitles, Hints &amp; X/Y/Z Axes</div>
+
+            <div class="cad-tabs" id="kit-tabs" role="tablist" aria-label="Component Kit Tabs">
+              <button type="button" class="cad-tab is-active" role="tab" aria-selected="true" data-tab="geom">Geometry</button>
+              <button type="button" class="cad-tab" role="tab" aria-selected="false" data-tab="mat">Materials</button>
+              <button type="button" class="cad-tab" role="tab" aria-selected="false" data-tab="exp">Export</button>
+            </div>
+
+            <div class="cad-tab-panel" data-tab-panel="geom" style="display:flex; flex-direction:column; gap:var(--space-2);">
+              <p class="cad-subtitle">Use <span class="cad-kbd">Shift</span> for 0.1× fine scrubbing or <span class="cad-kbd">Alt</span> for 10× coarse steps.</p>
+
+              <div class="cad-inspector-row">
+                <span class="cad-label-wrap">
+                  <span class="cad-inspector-label">Origin Offset</span>
+                  <cad-tooltip text="SketchUp Red (X), Green (Y), and Blue (Z) model-space axis offsets." placement="top">
+                    <span class="cad-help-icon" tabindex="0" aria-label="Origin offset help">?</span>
+                  </cad-tooltip>
+                </span>
+                <div class="cad-vec3">
+                  <div class="cad-vec3__item">
+                    <span class="cad-vec3__axis cad-vec3__axis--x">X</span>
+                    <cad-number-input id="vec-x" size="sm" value="0" step="10" decimals="0" aria-label="X Offset"></cad-number-input>
+                  </div>
+                  <div class="cad-vec3__item">
+                    <span class="cad-vec3__axis cad-vec3__axis--y">Y</span>
+                    <cad-number-input id="vec-y" size="sm" value="120" step="10" decimals="0" aria-label="Y Offset"></cad-number-input>
+                  </div>
+                  <div class="cad-vec3__item">
+                    <span class="cad-vec3__axis cad-vec3__axis--z">Z</span>
+                    <cad-number-input id="vec-z" size="sm" value="2800" step="10" decimals="0" aria-label="Z Offset"></cad-number-input>
+                  </div>
+                </div>
+              </div>
+
+              <div class="cad-inspector-row">
+                <span class="cad-inspector-label">Field Hints</span>
+                <div style="display:flex; flex-direction:column; gap:2px;">
+                  <p class="cad-hint">Positive values extrude along face normal.</p>
+                  <p class="cad-hint cad-hint--error">Error hint: Pitch exceeds structural limit (75°).</p>
+                </div>
+              </div>
+
+              <div class="cad-inspector-row">
+                <span class="cad-inspector-label">Shortcut Tips</span>
+                <div style="display:flex; align-items:center; gap:var(--space-2);">
+                  <cad-tooltip text="Push/Pull Face" shortcut="P" placement="top">
+                    <button type="button" class="cad-btn cad-btn--sm">Hover Tip</button>
+                  </cad-tooltip>
+                  <cad-tooltip text="Lock inference along Blue (Z) axis while dragging geometry." shortcut="↑" placement="top">
+                    <span class="cad-help-icon" tabindex="0" aria-label="Inference lock help">?</span>
+                  </cad-tooltip>
+                </div>
+              </div>
+            </div>
+
+            <div class="cad-tab-panel" data-tab-panel="mat" hidden>
+              <p class="cad-subtitle">Materials tab active — assign SketchUp front/back face materials and UV scale from your Ruby plugin.</p>
+            </div>
+
+            <div class="cad-tab-panel" data-tab-panel="exp" hidden>
+              <p class="cad-subtitle">Export tab active — configure IFC 4.3 schema mapping, unit conversion, and CSV quantity takeoff.</p>
+            </div>
+          </div>
+
+          <!-- Card 2: Notices, Progress & Empty State -->
+          <div class="tweaker-col">
+            <div class="tweaker-col__title">Notices, Progress &amp; Empty State</div>
+
+            <div class="cad-notice cad-notice--info">
+              <span class="cad-notice__title">Model Units: Millimeters</span>
+              <span>Snap tolerance automatically matched to 1.0 mm precision.</span>
+            </div>
+
+            <div class="cad-notice cad-notice--warning">
+              <span class="cad-notice__title">Non-Manifold Edges Detected</span>
+              <span>2 roof faces are ungrouped; wrap in a Component before IFC export.</span>
+            </div>
+
+            <div class="cad-progress-wrap">
+              <div class="cad-progress-meta">
+                <span>IFC Quantity Export</span>
+                <span class="cad-num" id="kit-progress-pct">65%</span>
+              </div>
+              <div class="cad-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="65" id="kit-progress-bar-wrap">
+                <div class="cad-progress__bar" id="kit-progress-bar" style="width: 65%;"></div>
+              </div>
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:var(--space-2);">
+                <span class="cad-hint">Indeterminate Ruby task:</span>
+                <button type="button" class="cad-btn cad-btn--sm" id="btn-sim-export">Simulate Export</button>
+              </div>
+              <div class="cad-progress" aria-label="Indeterminate progress">
+                <div class="cad-progress__bar cad-progress__bar--indeterminate"></div>
+              </div>
+            </div>
+
+            <div class="cad-empty">
+              <p class="cad-empty__title">No SketchUp Entities Selected</p>
+              <p class="cad-subtitle">Select one or more groups/components in the viewport to inspect properties.</p>
+            </div>
+          </div>
+
+          <!-- Card 3: Material Swatches & Entity Info Readout -->
+          <div class="tweaker-col">
+            <div class="tweaker-col__title">Material Swatches &amp; Entity Info</div>
+
+            <div style="display:flex; align-items:center; justify-content:space-between;">
+              <span class="cad-subtitle">Active Material:</span>
+              <span class="cad-badge cad-badge--accent" id="active-swatch-name">CLT Spruce</span>
+            </div>
+
+            <div class="cad-swatch-grid" id="material-swatches" role="group" aria-label="Material Swatches">
+              <button type="button" class="cad-swatch-card is-active" data-mat="CLT Spruce" aria-pressed="true">
+                <span class="cad-swatch-card__chip" style="background:#d9b382;"></span>
+                <span class="cad-swatch-card__name">CLT Spruce</span>
+              </button>
+              <button type="button" class="cad-swatch-card" data-mat="Clay Brick" aria-pressed="false">
+                <span class="cad-swatch-card__chip" style="background:#a64b3b;"></span>
+                <span class="cad-swatch-card__name">Clay Brick</span>
+              </button>
+              <button type="button" class="cad-swatch-card" data-mat="Concrete C30" aria-pressed="false">
+                <span class="cad-swatch-card__chip" style="background:#9ca3af;"></span>
+                <span class="cad-swatch-card__name">Concrete C30</span>
+              </button>
+              <button type="button" class="cad-swatch-card" data-mat="Zinc Standing" aria-pressed="false">
+                <span class="cad-swatch-card__chip" style="background:#4b5563;"></span>
+                <span class="cad-swatch-card__name">Zinc Standing</span>
+              </button>
+              <button type="button" class="cad-swatch-card" data-mat="White Oak" aria-pressed="false">
+                <span class="cad-swatch-card__chip" style="background:#c49a6c;"></span>
+                <span class="cad-swatch-card__name">White Oak</span>
+              </button>
+            </div>
+
+            <div class="cad-kv-list" aria-label="SketchUp Entity Info">
+              <div class="cad-kv-item">
+                <span class="cad-kv-item__key">Entity ID</span>
+                <span class="cad-kv-item__val">#48291 (Group)</span>
+              </div>
+              <div class="cad-kv-item">
+                <span class="cad-kv-item__key">Definition</span>
+                <span class="cad-kv-item__val">EXT_WALL_240</span>
+              </div>
+              <div class="cad-kv-item">
+                <span class="cad-kv-item__key">Solid Volume</span>
+                <span class="cad-kv-item__val">10.200 m³</span>
+              </div>
+              <div class="cad-kv-item">
+                <span class="cad-kv-item__key">Surface Area</span>
+                <span class="cad-kv-item__val">85.40 m²</span>
+              </div>
+              <div class="cad-kv-item">
+                <span class="cad-kv-item__key">SketchUp Tag</span>
+                <span class="cad-kv-item__val">A-WALL-EXT</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      var root = document.documentElement;
+      var readout = document.getElementById('event-readout');
+
+      function logEvent(msg) {
+        readout.textContent = msg;
+      }
+
+      // Helper: convert computed rgb(...) or hex to #rrggbb
+      function toHexColor(val) {
+        if (!val) return '#000000';
+        var v = val.trim();
+        if (v.charAt(0) === '#') {
+          if (v.length === 4) {
+            return '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3];
+          }
+          return v.slice(0, 7).toLowerCase();
+        }
+        var m = v.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+        if (!m) return '#000000';
+        return '#' + [m[1], m[2], m[3]].map(function (n) {
+          return parseInt(n, 10).toString(16).padStart(2, '0');
+        }).join('');
+      }
+
+      // Helper: derive darker hover & subtle rgba from hex accent
+      function applyAccentColor(hex, hoverHex, subtleRgba) {
+        var r = parseInt(hex.slice(1, 3), 16);
+        var g = parseInt(hex.slice(3, 5), 16);
+        var b = parseInt(hex.slice(5, 7), 16);
+        var derivedHover = hoverHex || ('#' + [r, g, b].map(function (c) {
+          return Math.max(0, Math.round(c * 0.85)).toString(16).padStart(2, '0');
+        }).join(''));
+        var derivedSubtle = subtleRgba || ('rgba(' + r + ', ' + g + ', ' + b + ', 0.14)');
+        root.style.setProperty('--accent', hex);
+        root.style.setProperty('--accent-hover', derivedHover);
+        root.style.setProperty('--accent-subtle', derivedSubtle);
+        syncColorInputs();
+      }
+
+      var SURFACE_TOKENS = [
+        '--bg-app',
+        '--bg-panel',
+        '--bg-input',
+        '--bg-hover',
+        '--border-subtle',
+        '--border-strong',
+        '--text-primary',
+        '--text-secondary',
+        '--text-muted'
+      ];
+      var EXTRA_COLOR_TOKENS = ['--accent-contrast', '--success', '--warning', '--danger'];
+      var colorPickers = document.querySelectorAll('.tweaker-color[data-token]');
+
+      function syncColorInputs() {
+        var cs = getComputedStyle(root);
+        colorPickers.forEach(function (picker) {
+          var token = picker.getAttribute('data-token');
+          var hex = toHexColor(cs.getPropertyValue(token));
+          picker.value = hex;
+          var hexSpan = document.getElementById('hex-' + token.slice(2));
+          if (hexSpan) hexSpan.textContent = hex;
+        });
+      }
+
+      // Customize Tokens panel visibility toggle
+      var toggleTweakerBtn = document.getElementById('toggle-tweaker-btn');
+      var tweakerPanel = document.getElementById('design-tweaker');
+      toggleTweakerBtn.addEventListener('click', function () {
+        var isHidden = tweakerPanel.hidden;
+        tweakerPanel.hidden = !isHidden;
+        toggleTweakerBtn.classList.toggle('is-active', isHidden);
+        toggleTweakerBtn.setAttribute('aria-pressed', isHidden ? 'true' : 'false');
+      });
+
+      // Theme switcher (clears inline surface overrides so new theme palette applies cleanly)
+      var themeBtns = document.querySelectorAll('#theme-switcher [data-theme-value]');
+      themeBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var theme = btn.getAttribute('data-theme-value');
+          SURFACE_TOKENS.forEach(function (t) { root.style.removeProperty(t); });
+          root.setAttribute('data-theme', theme);
+          themeBtns.forEach(function (b) {
+            var active = b === btn;
+            b.classList.toggle('is-active', active);
+            b.setAttribute('aria-pressed', active ? 'true' : 'false');
+          });
+          syncColorInputs();
+          logEvent('Theme switched to "' + theme + '"');
+        });
+      });
+
+      // Accent swatches
+      var swatches = document.querySelectorAll('.demo-swatch');
+      swatches.forEach(function (swatch) {
+        swatch.addEventListener('click', function () {
+          swatches.forEach(function (s) { s.classList.remove('is-active'); });
+          swatch.classList.add('is-active');
+          applyAccentColor(
+            swatch.getAttribute('data-accent'),
+            swatch.getAttribute('data-accent-hover'),
+            swatch.getAttribute('data-accent-subtle')
+          );
+          logEvent('Accent color updated to ' + swatch.getAttribute('data-accent'));
+        });
+      });
+
+      // Tweaker Sliders & Presets
+      var twControlHeight = document.getElementById('tw-control-height');
+      var twControlHeightVal = document.getElementById('tw-control-height-val');
+      var twRadius = document.getElementById('tw-radius');
+      var twRadiusVal = document.getElementById('tw-radius-val');
+      var twSpace = document.getElementById('tw-space');
+      var twSpaceVal = document.getElementById('tw-space-val');
+      var twTextBase = document.getElementById('tw-text-base');
+      var twTextBaseVal = document.getElementById('tw-text-base-val');
+      var twTextSm = document.getElementById('tw-text-sm');
+      var twTextSmVal = document.getElementById('tw-text-sm-val');
+      var twSidebarWidth = document.getElementById('tw-sidebar-width');
+      var twSidebarWidthVal = document.getElementById('tw-sidebar-width-val');
+      var twTableRow = document.getElementById('tw-table-row');
+      var twTableRowVal = document.getElementById('tw-table-row-val');
+      var twLabelWidth = document.getElementById('tw-label-width');
+      var twLabelWidthVal = document.getElementById('tw-label-width-val');
+      var twFontSans = document.getElementById('tw-font-sans');
+      var twLineHeight = document.getElementById('tw-line-height');
+      var twLineHeightVal = document.getElementById('tw-line-height-val');
+      var twHeaderTracking = document.getElementById('tw-header-tracking');
+      var twHeaderTrackingVal = document.getElementById('tw-header-tracking-val');
+      var headerCaseBtns = document.querySelectorAll('#tw-header-case-group [data-case]');
+      var sidebarWidthBadge = document.getElementById('sidebar-width-badge');
+      var borderBtns = document.querySelectorAll('#tw-border-group [data-border]');
+      var presetBtns = document.querySelectorAll('#density-presets [data-preset]');
+
+      function syncSlider(slider, val) {
+        var min = parseFloat(slider.min);
+        var max = parseFloat(slider.max);
+        var clamped = val;
+        if (Number.isFinite(min) && clamped < min) clamped = min;
+        if (Number.isFinite(max) && clamped > max) clamped = max;
+        slider.value = clamped;
+      }
+
+      function syncNumInput(numEl, val, fromInput) {
+        if (!fromInput) {
+          numEl.valueAsNumber = val;
+        }
+      }
+
+      function setControlHeight(px, fromInput) {
+        syncSlider(twControlHeight, px);
+        syncNumInput(twControlHeightVal, px, fromInput);
+        root.style.setProperty('--control-height', px + 'px');
+        root.style.setProperty('--control-height-sm', Math.max(18, px - 4) + 'px');
+      }
+
+      function setRadius(px, fromInput) {
+        syncSlider(twRadius, px);
+        syncNumInput(twRadiusVal, px, fromInput);
+        root.style.setProperty('--radius-sm', px + 'px');
+        root.style.setProperty('--radius-md', (px * 2) + 'px');
+      }
+
+      function setSpacingBase(u, fromInput) {
+        syncSlider(twSpace, u);
+        syncNumInput(twSpaceVal, u, fromInput);
+        for (var i = 1; i <= 6; i++) {
+          root.style.setProperty('--space-' + i, (u * i) + 'px');
+        }
+      }
+
+      function setTextBase(px, fromInput) {
+        syncSlider(twTextBase, px);
+        syncNumInput(twTextBaseVal, px, fromInput);
+        root.style.setProperty('--text-base', px + 'px');
+      }
+
+      function setTextSm(px, fromInput) {
+        syncSlider(twTextSm, px);
+        syncNumInput(twTextSmVal, px, fromInput);
+        root.style.setProperty('--text-sm', px + 'px');
+      }
+
+      function setSidebarWidth(px, fromInput) {
+        syncSlider(twSidebarWidth, px);
+        syncNumInput(twSidebarWidthVal, px, fromInput);
+        sidebarWidthBadge.textContent = px + 'px';
+        root.style.setProperty('--demo-sidebar-width', px + 'px');
+      }
+
+      function setTableRowHeight(px, fromInput) {
+        syncSlider(twTableRow, px);
+        syncNumInput(twTableRowVal, px, fromInput);
+        root.style.setProperty('--table-row-height', px + 'px');
+      }
+
+      function setLabelWidth(pct, fromInput) {
+        syncSlider(twLabelWidth, pct);
+        syncNumInput(twLabelWidthVal, pct, fromInput);
+        root.style.setProperty('--inspector-label-width', pct + '%');
+      }
+
+      function setFontSans(stack) {
+        twFontSans.value = stack;
+        root.style.setProperty('--font-sans', stack);
+      }
+
+      function setLineHeight(val, fromInput) {
+        var num = parseFloat(val);
+        syncSlider(twLineHeight, num);
+        syncNumInput(twLineHeightVal, num, fromInput);
+        root.style.setProperty('--line-height-base', num.toFixed(2));
+      }
+
+      function setHeaderTracking(emVal, fromInput) {
+        var emNum = parseFloat(emVal);
+        var steps = Math.round(emNum * 100);
+        syncSlider(twHeaderTracking, steps);
+        syncNumInput(twHeaderTrackingVal, emNum, fromInput);
+        root.style.setProperty('--header-tracking', emNum.toFixed(2) + 'em');
+      }
+
+      function setHeaderCase(mode) {
+        root.style.setProperty('--header-transform', mode);
+        headerCaseBtns.forEach(function (b) {
+          var active = b.getAttribute('data-case') === mode;
+          b.classList.toggle('is-active', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+      }
+
+      function clearPresetActive() {
+        presetBtns.forEach(function (b) {
+          b.classList.remove('is-active');
+          b.setAttribute('aria-pressed', 'false');
+        });
+      }
+
+      function bindSliderPair(sliderEl, numEl, setter, opts) {
+        var clearsDensity = opts && opts.clearsDensity;
+        var scaleFromSlider = (opts && opts.scaleFromSlider) || function (v) { return parseFloat(v); };
+        sliderEl.addEventListener('input', function () {
+          if (clearsDensity) clearPresetActive();
+          setter(scaleFromSlider(sliderEl.value), false);
+        });
+        numEl.addEventListener('input', function () {
+          if (clearsDensity) clearPresetActive();
+          setter(numEl.valueAsNumber, true);
+        });
+        numEl.addEventListener('change', function () {
+          if (clearsDensity) clearPresetActive();
+          setter(numEl.valueAsNumber, false);
+        });
+      }
+
+      bindSliderPair(twControlHeight, twControlHeightVal, setControlHeight, { clearsDensity: true });
+      bindSliderPair(twRadius, twRadiusVal, setRadius, { clearsDensity: true });
+      bindSliderPair(twSpace, twSpaceVal, setSpacingBase, { clearsDensity: true });
+      bindSliderPair(twTableRow, twTableRowVal, setTableRowHeight, { clearsDensity: true });
+      bindSliderPair(twLabelWidth, twLabelWidthVal, setLabelWidth);
+      bindSliderPair(twTextBase, twTextBaseVal, setTextBase, { clearsDensity: true });
+      bindSliderPair(twTextSm, twTextSmVal, setTextSm, { clearsDensity: true });
+      bindSliderPair(twLineHeight, twLineHeightVal, setLineHeight);
+      bindSliderPair(twHeaderTracking, twHeaderTrackingVal, setHeaderTracking, {
+        scaleFromSlider: function (v) { return parseInt(v, 10) / 100; }
+      });
+      bindSliderPair(twSidebarWidth, twSidebarWidthVal, setSidebarWidth);
+
+      twFontSans.addEventListener('change', function () {
+        setFontSans(twFontSans.value);
+        logEvent('UI Font -> ' + twFontSans.options[twFontSans.selectedIndex].text);
+      });
+      headerCaseBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var mode = btn.getAttribute('data-case');
+          setHeaderCase(mode);
+          logEvent('Header Case -> ' + mode);
+        });
+      });
+
+      borderBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var w = btn.getAttribute('data-border');
+          borderBtns.forEach(function (b) {
+            var active = b === btn;
+            b.classList.toggle('is-active', active);
+            b.setAttribute('aria-pressed', active ? 'true' : 'false');
+          });
+          root.style.setProperty('--border-width', w + 'px');
+          logEvent('Border width -> ' + w + 'px');
+        });
+      });
+
+      var DENSITY_PRESETS = {
+        ultra: { height: 22, radius: 0, space: 3, textBase: 11, textSm: 10, tableRow: 20 },
+        default: { height: 26, radius: 10, space: 4, textBase: 12, textSm: 11, tableRow: 24 },
+        roomy: { height: 30, radius: 12, space: 5, textBase: 13, textSm: 11, tableRow: 28 }
+      };
+
+      presetBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var key = btn.getAttribute('data-preset');
+          var cfg = DENSITY_PRESETS[key];
+          if (!cfg) return;
+          presetBtns.forEach(function (b) {
+            var active = b === btn;
+            b.classList.toggle('is-active', active);
+            b.setAttribute('aria-pressed', active ? 'true' : 'false');
+          });
+          setControlHeight(cfg.height);
+          setRadius(cfg.radius);
+          setSpacingBase(cfg.space);
+          setTextBase(cfg.textBase);
+          setTextSm(cfg.textSm);
+          setTableRowHeight(cfg.tableRow);
+          logEvent('Applied "' + key + '" density preset');
+        });
+      });
+
+      colorPickers.forEach(function (picker) {
+        picker.addEventListener('input', function () {
+          var token = picker.getAttribute('data-token');
+          var hex = picker.value.toLowerCase();
+          if (token === '--accent') {
+            swatches.forEach(function (s) { s.classList.remove('is-active'); });
+            applyAccentColor(hex);
+          } else {
+            root.style.setProperty(token, hex);
+            var hexSpan = document.getElementById('hex-' + token.slice(2));
+            if (hexSpan) hexSpan.textContent = hex;
+          }
+        });
+      });
+
+      var exportBox = document.getElementById('tweaker-export-box');
+      var exportText = document.getElementById('tweaker-export-text');
+      document.getElementById('tweaker-export-close').addEventListener('click', function () {
+        exportBox.hidden = true;
+      });
+
+      document.getElementById('tweaker-reset').addEventListener('click', function () {
+        var propsToClear = [
+          '--control-height', '--control-height-sm',
+          '--table-row-height', '--inspector-label-width',
+          '--radius-sm', '--radius-md',
+          '--space-1', '--space-2', '--space-3', '--space-4', '--space-5', '--space-6',
+          '--border-width', '--font-sans', '--text-base', '--text-sm',
+          '--line-height-base', '--header-tracking', '--header-transform',
+          '--accent', '--accent-hover', '--accent-subtle',
+          '--demo-sidebar-width'
+        ].concat(SURFACE_TOKENS, EXTRA_COLOR_TOKENS);
+        propsToClear.forEach(function (p) { root.style.removeProperty(p); });
+
+        twControlHeight.value = 26; twControlHeightVal.valueAsNumber = 26;
+        twRadius.value = 10; twRadiusVal.valueAsNumber = 10;
+        twSpace.value = 4; twSpaceVal.valueAsNumber = 4;
+        twTableRow.value = 24; twTableRowVal.valueAsNumber = 24;
+        twLabelWidth.value = 42; twLabelWidthVal.valueAsNumber = 42;
+        twFontSans.selectedIndex = 0;
+        twTextBase.value = 12; twTextBaseVal.valueAsNumber = 12;
+        twTextSm.value = 11; twTextSmVal.valueAsNumber = 11;
+        twLineHeight.value = 1.4; twLineHeightVal.valueAsNumber = 1.4;
+        twHeaderTracking.value = 6; twHeaderTrackingVal.valueAsNumber = 0.06;
+        twSidebarWidth.value = 300; twSidebarWidthVal.valueAsNumber = 300;
+        sidebarWidthBadge.textContent = '300px';
+
+        headerCaseBtns.forEach(function (b) {
+          var active = b.getAttribute('data-case') === 'uppercase';
+          b.classList.toggle('is-active', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        presetBtns.forEach(function (b) {
+          var active = b.getAttribute('data-preset') === 'default';
+          b.classList.toggle('is-active', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        borderBtns.forEach(function (b) {
+          var active = b.getAttribute('data-border') === '1';
+          b.classList.toggle('is-active', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        swatches.forEach(function (s, idx) { s.classList.toggle('is-active', idx === 0); });
+        exportBox.hidden = true;
+        savedPresetSelect.value = '';
+        deletePresetBtn.disabled = true;
+        syncColorInputs();
+        logEvent('Reset all design tokens to defaults');
+      });
+
+      var COLOR_TOKEN_MAP = {
+        '--accent': true, '--accent-hover': true, '--accent-subtle': true, '--accent-contrast': true,
+        '--bg-app': true, '--bg-panel': true, '--bg-input': true, '--bg-hover': true, '--bg-active': true,
+        '--border-subtle': true, '--border-strong': true,
+        '--text-primary': true, '--text-secondary': true, '--text-muted': true,
+        '--success': true, '--warning': true, '--danger': true, '--danger-hover': true,
+        '--bg-tooltip': true, '--text-tooltip': true, '--border-tooltip': true
+      };
+
+      function buildThemeCss() {
+        var layoutLines = [];
+        var colorLines = [];
+        for (var i = 0; i < root.style.length; i++) {
+          var prop = root.style[i];
+          if (prop.indexOf('--') === 0 && prop !== '--demo-sidebar-width') {
+            var line = '  ' + prop + ': ' + root.style.getPropertyValue(prop).trim() + ';';
+            if (COLOR_TOKEN_MAP[prop]) {
+              colorLines.push(line);
+            } else {
+              layoutLines.push(line);
+            }
+          }
+        }
+        var total = layoutLines.length + colorLines.length;
+        if (!total) {
+          return { css: '/* All tokens are currently at default values */', count: 0 };
+        }
+        var activeTheme = root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+        var blocks = [
+          '/* Precision CAD UI — Custom Theme Overrides\n' +
+          ' * Drop into YourPlugin/ui/cad-ui/theme.css or pass --theme theme.css to new_plugin.py */'
+        ];
+        if (layoutLines.length) {
+          blocks.push(
+            ':root,\n:root[data-theme="light"],\n:root[data-theme="dark"] {\n' +
+            layoutLines.join('\n') +
+            '\n}'
+          );
+        }
+        if (colorLines.length) {
+          blocks.push(
+            ':root[data-theme="' + activeTheme + '"] {\n' +
+            colorLines.join('\n') +
+            '\n}'
+          );
+        }
+        return { css: blocks.join('\n\n') + '\n', count: total };
+      }
+
+      var copyCssBtn = document.getElementById('tweaker-copy-css');
+      copyCssBtn.addEventListener('click', function () {
+        var res = buildThemeCss();
+        exportText.value = res.css;
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(res.css).then(function () {
+            copyCssBtn.textContent = 'Copied!';
+            setTimeout(function () { copyCssBtn.textContent = 'Copy CSS'; }, 1400);
+          }).catch(function () {
+            exportBox.hidden = false;
+            exportText.select();
+          });
+        } else {
+          exportBox.hidden = false;
+          exportText.select();
+        }
+        exportBox.hidden = false;
+        logEvent('Generated theme.css override snippet (' + res.count + ' variables)');
+      });
+
+      var downloadCssBtn = document.getElementById('tweaker-download-css');
+      downloadCssBtn.addEventListener('click', function () {
+        var res = buildThemeCss();
+        exportText.value = res.css;
+        exportBox.hidden = false;
+        var blob = new Blob([res.css], { type: 'text/css;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'theme.css';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        logEvent('Downloaded theme.css (' + res.count + ' variables)');
+      });
+
+      syncColorInputs();
+
+      // Saved Style Presets (localStorage with in-memory fallback)
+      var PRESET_STORAGE_KEY = 'cad-ds-saved-presets-v1';
+      var presetNameInput = document.getElementById('preset-name-input');
+      var savePresetBtn = document.getElementById('btn-save-preset');
+      var savedPresetSelect = document.getElementById('saved-preset-select');
+      var deletePresetBtn = document.getElementById('btn-delete-preset');
+      var memoryPresets = [];
+
+      function readSavedPresets() {
+        try {
+          var raw = window.localStorage.getItem(PRESET_STORAGE_KEY);
+          if (!raw) return [];
+          var parsed = JSON.parse(raw);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch (_) {
+          return memoryPresets.slice();
+        }
+      }
+
+      function writeSavedPresets(list) {
+        memoryPresets = list.slice();
+        try {
+          window.localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(list));
+        } catch (_) {}
+      }
+
+      function renderPresetOptions(selectedName) {
+        var list = readSavedPresets();
+        savedPresetSelect.innerHTML = '';
+        var placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = 'Saved presets (' + list.length + ')...';
+        savedPresetSelect.appendChild(placeholder);
+
+        list.forEach(function (preset) {
+          var opt = document.createElement('option');
+          opt.value = preset.name;
+          opt.textContent = preset.name + ' (' + preset.theme + ')';
+          savedPresetSelect.appendChild(opt);
+        });
+
+        if (selectedName && list.some(function (p) { return p.name === selectedName; })) {
+          savedPresetSelect.value = selectedName;
+          deletePresetBtn.disabled = false;
+        } else {
+          savedPresetSelect.value = '';
+          deletePresetBtn.disabled = true;
+        }
+      }
+
+      function getCurrentBorderWidth() {
+        var activeBtn = document.querySelector('#tw-border-group .cad-btn.is-active');
+        return activeBtn ? parseInt(activeBtn.getAttribute('data-border'), 10) : 1;
+      }
+
+      function captureCurrentStyle(rawName) {
+        var existing = readSavedPresets();
+        var name = (rawName || '').trim() || ('Custom Style ' + (existing.length + 1));
+        var colors = {};
+        colorPickers.forEach(function (picker) {
+          colors[picker.getAttribute('data-token')] = picker.value.toLowerCase();
+        });
+        var activeCaseBtn = document.querySelector('#tw-header-case-group .cad-btn.is-active');
+        return {
+          name: name,
+          theme: root.getAttribute('data-theme') || 'light',
+          height: twControlHeightVal.valueAsNumber,
+          radius: twRadiusVal.valueAsNumber,
+          space: twSpaceVal.valueAsNumber,
+          border: getCurrentBorderWidth(),
+          tableRow: twTableRowVal.valueAsNumber,
+          labelWidth: twLabelWidthVal.valueAsNumber,
+          fontSans: twFontSans.value,
+          textBase: twTextBaseVal.valueAsNumber,
+          textSm: twTextSmVal.valueAsNumber,
+          lineHeight: twLineHeightVal.valueAsNumber,
+          headerTracking: twHeaderTrackingVal.valueAsNumber,
+          headerTransform: activeCaseBtn ? activeCaseBtn.getAttribute('data-case') : 'uppercase',
+          sidebarWidth: twSidebarWidthVal.valueAsNumber,
+          colors: colors
+        };
+      }
+
+      function applySavedPreset(preset) {
+        if (!preset) return;
+        var theme = preset.theme === 'dark' ? 'dark' : 'light';
+        root.setAttribute('data-theme', theme);
+        themeBtns.forEach(function (b) {
+          var active = b.getAttribute('data-theme-value') === theme;
+          b.classList.toggle('is-active', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+
+        clearPresetActive();
+        setControlHeight(Number.isFinite(preset.height) ? preset.height : 26);
+        setRadius(Number.isFinite(preset.radius) ? preset.radius : 10);
+        setSpacingBase(Number.isFinite(preset.space) ? preset.space : 4);
+        setTableRowHeight(Number.isFinite(preset.tableRow) ? preset.tableRow : 24);
+        setLabelWidth(Number.isFinite(preset.labelWidth) ? preset.labelWidth : 42);
+        setFontSans(preset.fontSans || twFontSans.options[0].value);
+        setTextBase(Number.isFinite(preset.textBase) ? preset.textBase : 12);
+        setTextSm(Number.isFinite(preset.textSm) ? preset.textSm : 11);
+        setLineHeight(Number.isFinite(preset.lineHeight) ? preset.lineHeight : 1.4);
+        var trackingVal = Number.isFinite(preset.headerTracking)
+          ? (preset.headerTracking > 1 ? preset.headerTracking / 100 : preset.headerTracking)
+          : 0.06;
+        setHeaderTracking(trackingVal);
+        setHeaderCase(preset.headerTransform || 'uppercase');
+        setSidebarWidth(Number.isFinite(preset.sidebarWidth) ? preset.sidebarWidth : 300);
+
+        var borderVal = String(preset.border || 1);
+        root.style.setProperty('--border-width', borderVal + 'px');
+        borderBtns.forEach(function (b) {
+          var active = b.getAttribute('data-border') === borderVal;
+          b.classList.toggle('is-active', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+
+        if (preset.colors) {
+          SURFACE_TOKENS.concat(EXTRA_COLOR_TOKENS).forEach(function (t) {
+            if (preset.colors[t]) {
+              root.style.setProperty(t, preset.colors[t]);
+            } else {
+              root.style.removeProperty(t);
+            }
+          });
+          if (preset.colors['--accent']) {
+            var acc = preset.colors['--accent'].toLowerCase();
+            swatches.forEach(function (s) {
+              s.classList.toggle('is-active', (s.getAttribute('data-accent') || '').toLowerCase() === acc);
+            });
+            applyAccentColor(acc);
+          } else {
+            syncColorInputs();
+          }
+        } else {
+          syncColorInputs();
+        }
+
+        logEvent('Loaded preset "' + preset.name + '"');
+      }
+
+      function handleSavePreset() {
+        var preset = captureCurrentStyle(presetNameInput.value);
+        var list = readSavedPresets();
+        var idx = -1;
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].name.toLowerCase() === preset.name.toLowerCase()) {
+            idx = i;
+            break;
+          }
+        }
+        if (idx >= 0) {
+          list[idx] = preset;
+        } else {
+          list.push(preset);
+        }
+        writeSavedPresets(list);
+        presetNameInput.value = '';
+        renderPresetOptions(preset.name);
+        logEvent('Saved preset "' + preset.name + '"');
+      }
+
+      savePresetBtn.addEventListener('click', handleSavePreset);
+      presetNameInput.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          handleSavePreset();
+        }
+      });
+
+      savedPresetSelect.addEventListener('change', function () {
+        var name = savedPresetSelect.value;
+        if (!name) {
+          deletePresetBtn.disabled = true;
+          return;
+        }
+        deletePresetBtn.disabled = false;
+        var list = readSavedPresets();
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].name === name) {
+            applySavedPreset(list[i]);
+            break;
+          }
+        }
+      });
+
+      deletePresetBtn.addEventListener('click', function () {
+        var name = savedPresetSelect.value;
+        if (!name) return;
+        var next = readSavedPresets().filter(function (p) { return p.name !== name; });
+        writeSavedPresets(next);
+        renderPresetOptions('');
+        logEvent('Deleted preset "' + name + '"');
+      });
+
+      renderPresetOptions('');
+
+      // Segmented Justification Group
+      var justBtns = document.querySelectorAll('#just-group [data-just]');
+      var justBadge = document.getElementById('viewport-just-badge');
+      justBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          justBtns.forEach(function (b) {
+            var active = b === btn;
+            b.classList.toggle('is-active', active);
+            b.setAttribute('aria-pressed', active ? 'true' : 'false');
+          });
+          var mode = btn.textContent.trim();
+          justBadge.textContent = mode + ' Justified';
+          logEvent('Justification -> ' + mode);
+        });
+      });
+
+      // View mode switcher
+      var viewBtns = document.querySelectorAll('#view-mode-group [data-view]');
+      var viewBadge = document.getElementById('viewport-mode-badge');
+      viewBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          viewBtns.forEach(function (b) {
+            var active = b === btn;
+            b.classList.toggle('is-active', active);
+            b.setAttribute('aria-pressed', active ? 'true' : 'false');
+          });
+          viewBadge.textContent = btn.getAttribute('data-view');
+        });
+      });
+
+      // Toolbar icon buttons
+      var toolBtns = document.querySelectorAll('.cad-toolbar [data-tool]');
+      var statusTool = document.getElementById('status-tool');
+      toolBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          toolBtns.forEach(function (b) {
+            var active = b === btn;
+            b.classList.toggle('is-active', active);
+            b.setAttribute('aria-pressed', active ? 'true' : 'false');
+          });
+          var name = btn.getAttribute('data-tool');
+          statusTool.textContent = name.charAt(0).toUpperCase() + name.slice(1);
+        });
+      });
+
+      // Live geometry binding (<cad-number-input> -> SVG schematic + BOM row)
+      var thkInput = document.getElementById('wall-thickness');
+      var hInput = document.getElementById('wall-height');
+      var pitchInput = document.getElementById('roof-pitch');
+      var overhangInput = document.getElementById('eave-overhang');
+      var areaInput = document.getElementById('gross-area');
+
+      var svgWallL = document.getElementById('svg-wall-l');
+      var svgWallR = document.getElementById('svg-wall-r');
+      var svgRoof = document.getElementById('svg-roof');
+      var svgDimH = document.getElementById('svg-dim-h');
+      var svgDimP = document.getElementById('svg-dim-p');
+      var bomThk = document.getElementById('bom-thk');
+      var bomH = document.getElementById('bom-h');
+      var bomArea = document.getElementById('bom-area');
+
+      function updateGeometry() {
+        var thk = thkInput.valueAsNumber;
+        var h = hInput.valueAsNumber;
+        var pitch = pitchInput.valueAsNumber;
+        var overhang = overhangInput.valueAsNumber;
+
+        // Update derived Net Area assuming 15.18m run
+        var area = Math.max(1, h * 15.18);
+        areaInput.valueAsNumber = area;
+
+        // Update BOM row
+        bomThk.textContent = thk.toFixed(0);
+        bomH.textContent = h.toFixed(2);
+        bomArea.textContent = area.toFixed(2);
+
+        // Update SVG schematic
+        var wallPxW = Math.max(6, Math.min(26, thk / 18));
+        var wallPxH = Math.max(28, Math.min(86, h * 21));
+        var wallTop = 132 - wallPxH;
+
+        svgWallL.setAttribute('width', wallPxW.toFixed(1));
+        svgWallL.setAttribute('height', wallPxH.toFixed(1));
+        svgWallL.setAttribute('y', wallTop.toFixed(1));
+
+        svgWallR.setAttribute('width', wallPxW.toFixed(1));
+        svgWallR.setAttribute('height', wallPxH.toFixed(1));
+        svgWallR.setAttribute('y', wallTop.toFixed(1));
+        svgWallR.setAttribute('x', (248 - wallPxW).toFixed(1));
+
+        var ovPx = Math.max(4, Math.min(36, overhang / 25));
+        var rise = Math.tan((pitch * Math.PI) / 180) * 88;
+        var peakY = Math.max(8, wallTop - Math.min(62, rise));
+
+        var xL = (72 - ovPx).toFixed(1);
+        var xR = (248 + ovPx).toFixed(1);
+        svgRoof.setAttribute(
+          'points',
+          xL + ',' + wallTop.toFixed(1) + ' 160,' + peakY.toFixed(1) + ' ' + xR + ',' + wallTop.toFixed(1) +
+          ' ' + (248 + ovPx - 10).toFixed(1) + ',' + wallTop.toFixed(1) + ' 160,' + (peakY + 8).toFixed(1) + ' ' + (72 - ovPx + 10).toFixed(1) + ',' + wallTop.toFixed(1)
+        );
+
+        svgDimH.textContent = h.toFixed(2) + 'm';
+        svgDimH.setAttribute('y', (wallTop + wallPxH / 2 + 3).toFixed(1));
+        svgDimP.textContent = pitch.toFixed(1) + '°';
+        svgDimP.setAttribute('y', Math.max(20, (wallTop + peakY) / 2 + 6).toFixed(1));
+      }
+
+      document.querySelectorAll('#sketchup-sidebar cad-number-input:not(#insul-val), .standalone-sidebar cad-number-input').forEach(function (el) {
+        el.addEventListener('input', function () {
+          updateGeometry();
+          logEvent('<cad-number-input id="' + (el.id || 'unnamed') + '"> input -> ' + el.value + (el.getAttribute('unit') || ''));
+        });
+        el.addEventListener('change', function () {
+          updateGeometry();
+          logEvent('<cad-number-input id="' + (el.id || 'unnamed') + '"> change (committed) -> ' + el.value + (el.getAttribute('unit') || ''));
+        });
+      });
+
+      // Infill Ratio two-way slider + number input sync
+      var insulSlider = document.getElementById('insul-slider');
+      var insulVal = document.getElementById('insul-val');
+      insulSlider.addEventListener('input', function () {
+        insulVal.valueAsNumber = parseInt(insulSlider.value, 10);
+      });
+      insulVal.addEventListener('input', function () {
+        insulSlider.value = insulVal.valueAsNumber;
+      });
+      insulVal.addEventListener('change', function () {
+        insulSlider.value = insulVal.valueAsNumber;
+      });
+
+      // Apply / Cancel footer buttons
+      document.getElementById('btn-apply').addEventListener('click', function () {
+        logEvent('Applied Wall (' + thkInput.value + 'mm × ' + hInput.value + 'm) & Roof (' + pitchInput.value + '°) to SketchUp selection');
+      });
+      document.getElementById('btn-cancel').addEventListener('click', function () {
+        logEvent('Cancelled inspector edits');
+      });
+
+      // Component Kit: Tabs
+      var kitTabs = document.querySelectorAll('#kit-tabs [data-tab]');
+      var kitPanels = document.querySelectorAll('[data-tab-panel]');
+      kitTabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          var key = tab.getAttribute('data-tab');
+          kitTabs.forEach(function (t) {
+            var active = t === tab;
+            t.classList.toggle('is-active', active);
+            t.setAttribute('aria-selected', active ? 'true' : 'false');
+          });
+          kitPanels.forEach(function (panel) {
+            var match = panel.getAttribute('data-tab-panel') === key;
+            panel.hidden = !match;
+            panel.style.display = match ? 'flex' : 'none';
+            if (match) {
+              panel.style.flexDirection = 'column';
+              panel.style.gap = 'var(--space-2)';
+            }
+          });
+          logEvent('Component Kit tab -> ' + tab.textContent.trim());
+        });
+      });
+
+      // Component Kit: Material Swatch Cards
+      var matCards = document.querySelectorAll('#material-swatches [data-mat]');
+      var activeSwatchName = document.getElementById('active-swatch-name');
+      matCards.forEach(function (card) {
+        card.addEventListener('click', function () {
+          matCards.forEach(function (c) {
+            var active = c === card;
+            c.classList.toggle('is-active', active);
+            c.setAttribute('aria-pressed', active ? 'true' : 'false');
+          });
+          var mat = card.getAttribute('data-mat');
+          activeSwatchName.textContent = mat;
+          logEvent('Selected SketchUp material -> ' + mat);
+        });
+      });
+
+      // Component Kit: Progress Simulation
+      var simExportBtn = document.getElementById('btn-sim-export');
+      var progressBar = document.getElementById('kit-progress-bar');
+      var progressBarWrap = document.getElementById('kit-progress-bar-wrap');
+      var progressPct = document.getElementById('kit-progress-pct');
+      var exportTimer = null;
+      simExportBtn.addEventListener('click', function () {
+        if (exportTimer) clearInterval(exportTimer);
+        var pct = 0;
+        progressBar.style.width = '0%';
+        progressPct.textContent = '0%';
+        progressBarWrap.setAttribute('aria-valuenow', '0');
+        exportTimer = setInterval(function () {
+          pct = Math.min(100, pct + 20);
+          progressBar.style.width = pct + '%';
+          progressPct.textContent = pct + '%';
+          progressBarWrap.setAttribute('aria-valuenow', String(pct));
+          if (pct >= 100) {
+            clearInterval(exportTimer);
+            exportTimer = null;
+            logEvent('Simulated IFC Quantity Export complete (100%)');
+          }
+        }, 120);
+      });
+
+      // Component Kit: Vec3 logging
+      document.querySelectorAll('.cad-vec3 cad-number-input').forEach(function (el) {
+        el.addEventListener('change', function () {
+          logEvent('Vec3 ' + (el.getAttribute('aria-label') || el.id) + ' -> ' + el.value);
+        });
+      });
+
+      updateGeometry();
+    });
+  </script>
+</body>
+</html>

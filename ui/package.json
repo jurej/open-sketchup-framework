@@ -1,0 +1,21 @@
+{
+  "name": "cad-design-system",
+  "version": "0.6.0",
+  "private": true,
+  "description": "Lightweight, framework-agnostic Precision CAD Design System for SketchUp HtmlDialog, Vue 3, and React.",
+  "type": "module",
+  "main": "./src/cad-controls.js",
+  "style": "./src/index.css",
+  "exports": {
+    "./styles": "./src/index.css",
+    "./tokens": "./src/tokens.css",
+    "./base": "./src/base.css",
+    "./components": "./src/components.css",
+    "./controls": "./src/cad-controls.js"
+  },
+  "files": [
+    "src/",
+    "docs/"
+  ],
+  "license": "MIT"
+}

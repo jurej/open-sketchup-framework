@@ -21,9 +21,10 @@ We're all building the same house, but everyone is making their own bricks from 
 
 Not a heavy framework. Not something you need to install with command-line tools. Just:
 
-1. **A single self-contained helper file** (`src/open_sketchup_helpers.rb`) with the utilities every plugin needs — coordinated undo wrapping, selection filters, recursive geometry traversal, unit conversions, and safe HTML/input dialogs
-2. **An optional registry extension** (`OpenSketchUp_Registry`) through which plugins can share capabilities, events, session state, transactions, and a single shared UI Hub without defining a shared namespace themselves
-3. **An AI context file** (`AGENTS.md`) that makes AI coding tools automatically generate clean, Extension Warehouse-compatible plugins
+1. **A single self-contained helper file** (`src/open_sketchup_helpers.rb`) with the utilities every plugin needs — coordinated undo wrapping, selection filters, recursive geometry traversal, unit conversions, and Precision CAD HTML/input dialogs
+2. **An official Precision CAD UI system** (`ui/`) — zero-dependency CSS tokens/components (`300px` high-density inspector layouts, Light & Dark themes) plus `<cad-number-input>` and `<cad-tooltip>` Web Components that work in SketchUp `HtmlDialog`, Vue 3, and React
+3. **An optional registry extension** (`OpenSketchUp_Registry`) through which plugins can share capabilities, events, session state, transactions, and a Precision CAD themed UI Hub without defining a shared namespace themselves
+4. **An AI context file** (`AGENTS.md`) that makes AI coding tools automatically generate clean, Extension Warehouse-compatible plugins with consistent CAD UIs
 
 ---
 
@@ -101,7 +102,7 @@ UI.menu("Plugins").add_item("Select Large Faces") { select_large_faces }
 
 **Problems**: Global method, hardcoded threshold, no input validation, menu in wrong place, can't be reused by other plugins.
 
-### After (using Open SketchUp Framework v0.3.0)
+### After (using Open SketchUp Framework v0.4.0)
 
 ```ruby
 module JohnDoe
@@ -173,7 +174,7 @@ end
 If using web-based AI tools (ChatGPT, Claude, Gemini), paste this snippet to enforce framework conventions:
 
 ```text
-You are an expert SketchUp Ruby Extension developer following the Open SketchUp Framework v0.3.0 standards:
+You are an expert SketchUp Ruby Extension developer following the Open SketchUp Framework v0.4.0 standards:
 1. Always namespace everything in AuthorName::PluginName (never top-level globals or monkey-patching).
 2. Follow Extension Warehouse structure: root Plugins/AuthorName_PluginName.rb (metadata only) and Plugins/AuthorName_PluginName/main.rb.
 3. Use Sketchup.require without file extensions.
@@ -183,7 +184,7 @@ You are an expert SketchUp Ruby Extension developer following the Open SketchUp 
 7. Validate active model and selection before performing actions.
 8. Use model.active_entities (NOT model.entities) so tools work inside groups/components.
 9. Capability contracts use keyword arguments only; register pure queries as query.*.
-10. Use UI::HtmlDialog for rich UI (never the deprecated UI::WebDialog).
+10. Use Precision CAD UI (`ui/`) via `Helpers.html_dialog(file: ...)` or `Helpers.cad_dialog(body: ...)` — never `UI::WebDialog` and never `<script type="module">` over `file://`.
 ```
 
 ---
@@ -222,17 +223,22 @@ open-sketchup-framework/
 ├── .rubocop.yml                   # RuboCop-SketchUp configuration
 ├── src/
 │   └── open_sketchup_helpers.rb   # The helper file (copy into your plugin)
+├── ui/                            # Official Precision CAD Design System (v0.6.0)
+│   ├── src/                       # Pure CSS tokens/components + cad-controls.js
+│   ├── demo/index.html            # Interactive Kitchen Sink & Playground
+│   └── docs/INTEGRATION.md        # SketchUp HtmlDialog, Vue 3, and React guides
 ├── registry_extension/            # Separately packaged optional registry extension
 ├── dist/
-│   └── OpenSketchUp_Registry_v0.3.0.rbz  # Ready-to-install Registry package
+│   └── OpenSketchUp_Registry_v0.4.0.rbz  # Ready-to-install Registry package
 ├── scripts/
 │   ├── build_rbz.py               # Cross-platform .rbz builder (Python)
 │   ├── build_rbz.ps1              # Windows PowerShell .rbz builder
-│   ├── new_plugin.py              # One-command plugin scaffolder (+ optional .rbz)
+│   ├── new_plugin.py              # One-command plugin scaffolder (--ui, --rbz)
 │   └── run_tests.rb               # Headless Minitest verification suite
 ├── examples/
 │   ├── face_selector/             # Complete example: Select Faces by Area
-│   └── face_colorizer/            # Complete example: uses registry to find selector
+│   ├── face_colorizer/            # Complete example: uses registry to find selector
+│   └── cad_inspector/             # Complete example: 300px Precision CAD HtmlDialog
 ├── templates/
 │   └── plugin_template/           # Skeleton to scaffold new plugins from
 └── docs/
@@ -241,7 +247,11 @@ open-sketchup-framework/
     └── for-experienced-devs.md    # Guide for contributing to the framework
 ```
 
-> **Installing the optional Registry extension:** In SketchUp, open **Extensions → Extension Manager → Install Extension** and select `dist/OpenSketchUp_Registry_v0.3.0.rbz`. Once installed, you can open the shared panel host from **Extensions → Open SketchUp Hub**.
+> **Installing the optional Registry extension:** In SketchUp, open **Extensions → Extension Manager → Install Extension** and select `dist/OpenSketchUp_Registry_v0.4.0.rbz`. Once installed, you can open the shared panel host from **Extensions → Open SketchUp Hub**.
+>
+> **Scaffolding a plugin with Precision CAD UI:** Run `python scripts/new_plugin.py YourName YourPlugin --ui --rbz` to generate a self-contained plugin with bundled `ui/cad-ui/` assets and a starter 300px `ui/dialog.html`, or preview [`ui/demo/index.html`](ui/demo/index.html) and [`examples/cad_inspector`](examples/cad_inspector).
+>
+> **Customize Your UI (Live Design Tweaker):** Open [`ui/demo/index.html`](ui/demo/index.html) directly in any browser (works over `file://`, no server required), tweak control height, corner radius, spacing, typography, and colors live against the 300px SketchUp preview, and click **Download `theme.css`** (or **Copy CSS**). Apply your custom look with `python scripts/new_plugin.py YourName YourPlugin --ui --theme theme.css`, drop `theme.css` into `YourPlugin/ui/cad-ui/theme.css`, or pass `theme_css:` to `Helpers.cad_dialog`.
 
 ---
 
@@ -342,7 +352,7 @@ after this patch level, so an embedded-Ruby update may resolve it.
 
 ## Current Status
 
-**Framework Version: v0.3.0.** We're looking for:
+**Framework Version: v0.4.0.** We're looking for:
 
 - **Feedback** on the approach — does this solve problems you actually have?
 - **Ideas** for what helpers should be in the core file

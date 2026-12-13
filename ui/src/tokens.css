@@ -1,0 +1,110 @@
+/* ==========================================================================
+   Precision CAD Design System — Design Tokens (v0.6.0)
+   Sharp, flat, high-density monochrome palette + single configurable accent.
+   Default: Light theme on :root (blends into SketchUp native UI).
+   Dark theme: Set data-theme="dark" on <html> (:root).
+   ========================================================================== */
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --text-xs: 10px;
+  --text-sm: 11px;
+  --text-base: 12px;
+  --text-md: 13px;
+  --line-height-base: 1.4;
+  --header-tracking: 0.06em;
+  --header-transform: uppercase;
+
+  /* Spacing (Strict 4px Grid) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  /* Sizing & Geometry */
+  --control-height: 26px;
+  --control-height-sm: 22px;
+  --table-row-height: 24px;
+  --inspector-label-width: 42%;
+  --radius-sm: 10px;
+  --radius-md: 20px;
+  --border-width: 1px;
+
+  /* Surfaces (Monochrome Gray Ramp) */
+  --bg-app: #ebebeb;
+  --bg-panel: #f5f5f5;
+  --bg-input: #ffffff;
+  --bg-hover: #e5e5e5;
+  --bg-active: #dcdcdc;
+
+  /* Borders */
+  --border-subtle: #dedede;
+  --border-strong: #c4c4c4;
+
+  /* Text */
+  --text-primary: #18181b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+
+  /* Single Semantic Accent (Configurable) */
+  --accent: #0076d1;
+  --accent-hover: #0064b2;
+  --accent-subtle: rgba(0, 118, 209, 0.14);
+  --accent-contrast: #ffffff;
+
+  /* Status Semantics (Used sparingly for badges, validation, destructive ops) */
+  --danger: #dc2626;
+  --danger-hover: #b91c1c;
+  --warning: #d97706;
+  --success: #16a34a;
+
+  /* Tooltip surface (high-contrast crisp overlay) */
+  --bg-tooltip: #18181b;
+  --text-tooltip: #fafafa;
+  --border-tooltip: #27272a;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces (Plasticity-inspired deep monochrome charcoal) */
+  --bg-app: #141416;
+  --bg-panel: #1c1c1f;
+  --bg-input: #252529;
+  --bg-hover: #2c2c31;
+  --bg-active: #34343a;
+
+  /* Borders */
+  --border-subtle: #2a2a2e;
+  --border-strong: #3e3e45;
+
+  /* Text */
+  --text-primary: #ececee;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  /* Accent */
+  --accent: #0076d1;
+  --accent-hover: #1a8be0;
+  --accent-subtle: rgba(0, 118, 209, 0.22);
+  --accent-contrast: #ffffff;
+
+  /* Status Semantics */
+  --danger: #ef4444;
+  --danger-hover: #f87171;
+  --warning: #f59e0b;
+  --success: #22c55e;
+
+  /* Tooltip surface */
+  --bg-tooltip: #09090b;
+  --text-tooltip: #f4f4f5;
+  --border-tooltip: #3f3f46;
+}

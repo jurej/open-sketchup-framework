@@ -1,5 +1,5 @@
 # Open SketchUp Framework - AI Coding Guidelines
-# Framework Version: 0.3.0
+# Framework Version: 0.4.0
 
 When generating SketchUp Ruby plugins, follow these conventions to produce
 high-quality, compatible, and reusable extensions designed for Extension Warehouse review.
@@ -146,15 +146,58 @@ return unless results  # User cancelled
 width, height, material = results[0].to_f, results[1].to_f, results[2]
 ```
 
-### HTML Dialogs (SketchUp 2017+)
-For anything beyond a few text fields, use `Helpers.html_dialog` — NEVER the
-deprecated `UI::WebDialog`. Always escape model/entity names with `Helpers.escape_html`:
-```ruby
-safe_name = Helpers.escape_html(entity.name)
-Helpers.html_dialog(title: "My Panel", html: "<button onclick='sketchup.osf_callback(42)'>#{safe_name}</button>") do |value|
-  do_something(value)  # Ruby callback from JS
-end
-```
+### HTML Dialogs & Precision CAD UI System (`ui/`) (SketchUp 2017+)
+For anything beyond a few text fields, use `Helpers.html_dialog` or `Helpers.cad_dialog` — NEVER the
+deprecated `UI::WebDialog`. Always escape model/entity names with `Helpers.escape_html`.
+
+The framework ships the **Precision CAD Design System (`ui/src/`)** so plugins share crisp, compact (`26px` control height), light/dark-themed inspector UIs without writing custom CSS:
+
+1. **File-based dialog (`Helpers.html_dialog(file: ...)` — recommended for full UIs):**
+   Scaffold with `python scripts/new_plugin.py AuthorName PluginName --ui` to bundle `ui/cad-ui/` into your plugin folder (`tokens.css`, `base.css`, `components.css`, `cad-controls.js`). Load `dialog.html` with standard `<link>` and `<script defer>` (NEVER `<script type="module">` over `file://`, which Chromium blocks with CORS errors):
+   ```ruby
+   Helpers.html_dialog(
+     title: "Wall Inspector",
+     file: File.join(__dir__, "ui", "dialog.html"),
+     width: 300,
+     height: 500,
+     min_width: 260,
+     callbacks: {
+       "apply" => ->(json_str) { apply_params(JSON.parse(json_str)) },
+       "cancel" => -> { @dialog&.close }
+     }
+   )
+   ```
+2. **Inline HTML dialog (`Helpers.cad_dialog` — zero separate `.html` file):**
+   `Helpers.cad_dialog` reads and inlines `tokens.css`, `base.css`, `components.css`, and `cad-controls.js` directly into `<style>` / `<script>` so `set_html` (`about:blank`) works without broken `@import` or relative `<link>` paths:
+   ```ruby
+   safe_name = Helpers.escape_html(entity.name)
+   body = <<~HTML
+     <div class="cad-panel" style="height:100vh; border:0; border-radius:0;">
+       <div class="cad-panel__header"><span>#{safe_name}</span></div>
+       <div class="cad-panel__body">
+         <div class="cad-inspector-row">
+           <span class="cad-inspector-label">Offset</span>
+           <cad-number-input id="offset" value="150" unit="mm" step="10"></cad-number-input>
+         </div>
+       </div>
+       <div class="cad-panel__footer">
+         <button class="cad-btn cad-btn--primary"
+           onclick="sketchup.osf_callback(document.getElementById('offset').valueAsNumber)">Apply</button>
+       </div>
+     </div>
+   HTML
+   Helpers.cad_dialog(title: "Offset", body: body) { |val| do_offset(val.to_f) }
+   ```
+3. **Shared Hub panels (`Helpers.register_panel`)**:
+   The Open SketchUp Hub (`OpenSketchUp_Registry` v0.4.0+) automatically loads the Precision CAD UI CSS and Web Components, so panels registered via `Helpers.register_panel` can directly use `.cad-*` classes and `<cad-number-input>` / `<cad-tooltip>` (just remember `<script>` tags inside Hub panel HTML do not execute; use `onclick="OSFHub.send('panel.id', {...})"`).
+
+**Precision CAD UI Component Cheat Sheet:**
+- **Layout:** `.cad-panel` (`__header`, `__body`, `__footer`), `.cad-inspector-row` + `.cad-inspector-label`, `<details class="cad-section" open>`, `.cad-divider`
+- **Actions & Tabs:** `.cad-btn` (`--primary`, `--ghost`, `--danger`, `--sm`, `--icon`), `.cad-btn-group` (`.is-active`), `.cad-tabs` + `.cad-tab` + `.cad-tab-panel`
+- **Inputs:** `<cad-number-input value="240" unit="mm" min="0" max="5000" step="10" decimals="0">` (supports typing + horizontal drag-scrubbing; fires `input` & `change`; read `.valueAsNumber`), `.cad-input`, `.cad-select`, `.cad-checkbox`, `.cad-toggle`, `.cad-slider`, `.cad-vec3` (`.cad-vec3__axis--x/y/z`)
+- **Feedback & Data:** `<cad-tooltip text="..." shortcut="...">`, `.cad-notice` (`--info`, `--warning`, `--danger`, `--success`), `.cad-badge`, `.cad-table-wrap` + `.cad-table` (`.is-num`), `.cad-kv-list`, `.cad-empty`, `.cad-progress`
+- **Custom Themes (`theme.css`):** Developers can customize tokens in `ui/demo/index.html` and export `theme.css` (pass `--theme theme.css` to `new_plugin.py --ui`, place at `ui/cad-ui/theme.css` for `Helpers.cad_dialog` auto-loading, or pass `theme_css:` to `Helpers.cad_dialog`).
+- **UI Gotchas:** Never put `Helpers.html_dialog` / `Helpers.cad_dialog` inside `Helpers.undo_wrap` (open dialogs only inside the action callback). Keep `<html data-theme="light">` as default for SketchUp blending.
 
 ### Material/Color & Tags (Layers)
 ```ruby
@@ -396,7 +439,7 @@ end
 ## Web AI System Prompt (Copy & Paste for ChatGPT / Claude)
 
 ```text
-You are an expert SketchUp Ruby Extension developer following the Open SketchUp Framework v0.3.0 standards:
+You are an expert SketchUp Ruby Extension developer following the Open SketchUp Framework v0.4.0 standards:
 1. Always namespace everything in AuthorName::PluginName (never top-level globals or monkey-patching).
 2. Follow Extension Warehouse structure: root Plugins/AuthorName_PluginName.rb (metadata only) and Plugins/AuthorName_PluginName/main.rb.
 3. Use Sketchup.require without file extensions.
@@ -406,7 +449,7 @@ You are an expert SketchUp Ruby Extension developer following the Open SketchUp 
 7. Validate active model and selection before performing actions.
 8. Use model.active_entities (NOT model.entities) so tools work inside groups/components.
 9. Capability contracts use keyword arguments only; register pure queries as query.*.
-10. Use UI::HtmlDialog for rich UI (never the deprecated UI::WebDialog).
+10. Use Precision CAD UI (`ui/`) via `Helpers.html_dialog(file: ...)` or `Helpers.cad_dialog(body: ...)` — never `UI::WebDialog` and never `<script type="module">` over `file://`.
 ```
 
 ---

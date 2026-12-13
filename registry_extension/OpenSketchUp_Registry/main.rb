@@ -16,7 +16,7 @@
 
 module OpenSketchUp
   module Registry
-    VERSION = '0.3.0'.freeze
+    VERSION = '0.4.0'.freeze
 
     # capability_id => { provider_id => entry }
     # (||= so a dev-time `load` of this file doesn't wipe all registrations —
@@ -471,92 +471,155 @@ module OpenSketchUp
       require 'json'
       cat = catalog
       caps_html = if cat[:capabilities].empty?
-                    '<p class="muted">No capabilities registered yet.</p>'
+                    '<div class="cad-empty"><div class="cad-empty__title">No capabilities registered yet</div><p class="cad-subtitle">Plugins using Helpers.registry_register appear here automatically.</p></div>'
                   else
                     rows = cat[:capabilities].flat_map do |cap_id, entries|
                       entries.map do |e|
                         params = e[:parameters] ? escape_html(JSON.generate(e[:parameters])) : '—'
                         "<tr><td><code>#{escape_html(cap_id)}</code></td>" \
                         "<td>#{escape_html(e[:provider])}</td>" \
-                        "<td>#{escape_html(e[:version])}</td>" \
+                        "<td class=\"is-num\">#{escape_html(e[:version])}</td>" \
                         "<td><code>#{params}</code></td></tr>"
                       end
                     end.join
-                    '<table><thead><tr><th>Capability</th><th>Provider</th>' \
-                    "<th>Version</th><th>Parameters</th></tr></thead><tbody>#{rows}</tbody></table>"
+                    '<div class="cad-table-wrap"><table class="cad-table"><thead><tr><th>Capability</th><th>Provider</th>' \
+                    "<th class=\"is-num\">Version</th><th>Parameters</th></tr></thead><tbody>#{rows}</tbody></table></div>"
                   end
 
       topics_html = if cat[:topics].empty?
-                      '<span class="muted">None</span>'
+                      '<span class="cad-subtitle">None</span>'
                     else
-                      cat[:topics].map { |t| "<code>#{escape_html(t)}</code>" }.join(', ')
+                      cat[:topics].map { |t| "<span class=\"cad-badge\">#{escape_html(t)}</span>" }.join(' ')
                     end
 
       state_html = if cat[:state_namespaces].empty?
-                     '<span class="muted">None</span>'
+                     '<span class="cad-subtitle">None</span>'
                    else
-                     cat[:state_namespaces].map { |ns| "<code>#{escape_html(ns)}</code>" }.join(', ')
+                     cat[:state_namespaces].map { |ns| "<span class=\"cad-badge\">#{escape_html(ns)}</span>" }.join(' ')
                    end
 
       catalog_json = escape_html(JSON.pretty_generate(cat))
       <<~HTML
-        <div class="explorer">
-          <div class="explorer-header">
-            <h2>Open SketchUp Bus <small>v#{escape_html(VERSION)}</small></h2>
-            <div class="actions">
-              <button onclick="OSFHub.open('#{BUS_EXPLORER_ID}')">Refresh</button>
-              <button onclick="OSFHub.copyById('osf-catalog-json', this)">Copy Catalog JSON</button>
+        <div class="cad-panel" style="border: 0; background: transparent;">
+          <div class="hub-explorer-header">
+            <div style="display:flex; align-items:center; gap:var(--space-2);">
+              <h2 class="hub-explorer-title">Open SketchUp Bus</h2>
+              <span class="cad-badge cad-badge--accent">v#{escape_html(VERSION)}</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:var(--space-1);">
+              <button type="button" class="cad-btn cad-btn--sm" onclick="OSFHub.open('#{BUS_EXPLORER_ID}')">Refresh</button>
+              <button type="button" class="cad-btn cad-btn--sm cad-btn--primary" onclick="OSFHub.copyById('osf-catalog-json', this)">Copy Catalog JSON</button>
             </div>
           </div>
-          <h3>Capabilities (#{cat[:capabilities].length})</h3>
-          #{caps_html}
-          <h3>Event Topics (#{cat[:topics].length})</h3>
-          <p>#{topics_html}</p>
-          <h3>Shared State Namespaces (#{cat[:state_namespaces].length})</h3>
-          <p>#{state_html}</p>
-          <details>
+
+          <details class="cad-section" open>
+            <summary>Capabilities (#{cat[:capabilities].length})</summary>
+            <div class="cad-section__content">#{caps_html}</div>
+          </details>
+
+          <details class="cad-section" open>
+            <summary>Event Topics (#{cat[:topics].length})</summary>
+            <div class="cad-section__content" style="flex-direction:row; flex-wrap:wrap;">#{topics_html}</div>
+          </details>
+
+          <details class="cad-section" open>
+            <summary>Shared State Namespaces (#{cat[:state_namespaces].length})</summary>
+            <div class="cad-section__content" style="flex-direction:row; flex-wrap:wrap;">#{state_html}</div>
+          </details>
+
+          <details class="cad-section">
             <summary>Raw Catalog JSON (for AI prompts)</summary>
-            <pre id="osf-catalog-json">#{catalog_json}</pre>
+            <div class="cad-section__content">
+              <pre id="osf-catalog-json" class="hub-code-pre">#{catalog_json}</pre>
+            </div>
           </details>
         </div>
       HTML
     end
     private_class_method :bus_explorer_html
 
+    def self.hub_ui_assets
+      ui_dir = File.join(__dir__, 'ui')
+      css_parts = %w[tokens.css base.css components.css].map do |fname|
+        path = File.join(ui_dir, fname)
+        File.file?(path) ? File.read(path, encoding: 'UTF-8') : ''
+      end
+      js_path = File.join(ui_dir, 'cad-controls.js')
+      js = File.file?(js_path) ? File.read(js_path, encoding: 'UTF-8') : ''
+      [
+        css_parts.join("\n").gsub('</style', '<\/style'),
+        js.gsub('</script', '<\/script')
+      ]
+    end
+    private_class_method :hub_ui_assets
+
     def self.hub_html(panels)
       index = JSON.generate(panels).gsub('</', '<\/')
       initial_html = JSON.generate(bus_explorer_html).gsub('</', '<\/')
+      cad_css, cad_js = hub_ui_assets
       <<~HTML
         <!DOCTYPE html>
-        <html>
+        <html lang="en" data-theme="light">
         <head>
           <meta charset="utf-8">
           <style>
-            body { font-family: system-ui, sans-serif; margin: 0; display: flex; height: 100vh; font-size: 13px; }
-            nav { width: 180px; background: #2b2b2b; color: #ddd; padding: 8px; overflow-y: auto; }
-            nav button { display: block; width: 100%; margin: 4px 0; padding: 8px;
-                         text-align: left; border: 0; border-radius: 4px; cursor: pointer; }
-            nav p.empty { font-size: 12px; color: #aaa; padding: 8px 4px; margin: 0; }
-            main { flex: 1; padding: 16px; overflow-y: auto; }
-            .explorer-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-            .explorer-header h2 { margin: 0; font-size: 16px; }
-            .explorer-header .actions button { margin-left: 6px; padding: 5px 10px; cursor: pointer; }
-            table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; font-size: 12px; }
-            th, td { border: 1px solid #ddd; padding: 6px; text-align: left; vertical-align: top; }
-            th { background: #f5f5f5; }
-            .muted { color: #666; }
-            pre { background: #f6f8fa; padding: 10px; border-radius: 4px; overflow-x: auto; font-size: 11px; }
+        #{cad_css}
+            .hub-shell { display: flex; height: 100vh; background: var(--bg-app); color: var(--text-primary); }
+            .hub-nav { width: 196px; flex-shrink: 0; background: var(--bg-panel); border-right: var(--border-width) solid var(--border-subtle); display: flex; flex-direction: column; }
+            .hub-nav__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-bottom: var(--border-width) solid var(--border-subtle); font-size: var(--text-sm); font-weight: 600; letter-spacing: var(--header-tracking); text-transform: var(--header-transform); color: var(--text-secondary); user-select: none; }
+            .hub-nav__list { flex: 1 1 auto; overflow-y: auto; padding: var(--space-2); display: flex; flex-direction: column; gap: var(--space-1); }
+            .hub-nav__btn { display: flex; align-items: center; width: 100%; height: var(--control-height); padding: 0 var(--space-2); text-align: left; background: transparent; border: var(--border-width) solid transparent; border-radius: var(--radius-sm); color: var(--text-secondary); cursor: pointer; font-size: var(--text-base); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .hub-nav__btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+            .hub-nav__btn.is-active { background: var(--accent-subtle); color: var(--accent); border-color: var(--accent); font-weight: 600; }
+            .hub-nav__foot { padding: var(--space-2); border-top: var(--border-width) solid var(--border-subtle); display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+            .hub-main { flex: 1 1 auto; min-width: 0; padding: var(--space-3); overflow-y: auto; }
+            .hub-explorer-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2); }
+            .hub-explorer-title { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--text-primary); }
+            .hub-code-pre { margin: 0; padding: var(--space-2); background: var(--bg-input); border: var(--border-width) solid var(--border-subtle); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: var(--text-sm); overflow-x: auto; user-select: text; }
+            .hub-main code { font-family: var(--font-mono); font-size: var(--text-sm); }
           </style>
+          <script defer>
+        #{cad_js}
+          </script>
         </head>
         <body>
-          <nav id="nav"></nav>
-          <main id="content"></main>
+          <div class="hub-shell">
+            <aside class="hub-nav">
+              <div class="hub-nav__head">
+                <span>Open SketchUp Hub</span>
+              </div>
+              <nav id="nav" class="hub-nav__list"></nav>
+              <div class="hub-nav__foot">
+                <span class="cad-subtitle">Theme</span>
+                <button type="button" id="hub-theme-btn" class="cad-btn cad-btn--sm" onclick="OSFHub.toggleTheme()">Dark</button>
+              </div>
+            </aside>
+            <main id="content" class="hub-main"></main>
+          </div>
           <script>
             window.OSFHub = {
+              activeId: #{JSON.generate(BUS_EXPLORER_ID)},
               render: function (html) { document.getElementById('content').innerHTML = html; },
-              open: function (panelId) { sketchup.osf_open_panel(panelId); },
+              open: function (panelId) {
+                OSFHub.activeId = panelId;
+                OSFHub._syncActive();
+                sketchup.osf_open_panel(panelId);
+              },
               send: function (panelId, payload) {
                 sketchup.osf_panel_msg(panelId, JSON.stringify(payload || {}));
+              },
+              toggleTheme: function () {
+                var root = document.documentElement;
+                var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+                root.setAttribute('data-theme', next);
+                var btn = document.getElementById('hub-theme-btn');
+                if (btn) btn.textContent = next === 'dark' ? 'Light' : 'Dark';
+              },
+              _syncActive: function () {
+                var buttons = document.querySelectorAll('#nav .hub-nav__btn');
+                buttons.forEach(function (btn) {
+                  btn.classList.toggle('is-active', btn.dataset.panelId === OSFHub.activeId);
+                });
               },
               copyById: function (elId, btn) {
                 var el = document.getElementById(elId);
@@ -593,17 +656,22 @@ module OpenSketchUp
                 nav.innerHTML = '';
                 if (!panels || panels.length === 0) {
                   var empty = document.createElement('p');
-                  empty.className = 'empty';
+                  empty.className = 'cad-subtitle';
+                  empty.style.padding = 'var(--space-2)';
                   empty.textContent = 'No plugin panels registered yet.';
                   nav.appendChild(empty);
                   return;
                 }
                 panels.forEach(function (panel) {
                   var button = document.createElement('button');
+                  button.type = 'button';
+                  button.className = 'hub-nav__btn';
+                  button.dataset.panelId = panel.id;
                   button.textContent = panel.title;
-                  button.onclick = function () { sketchup.osf_open_panel(panel.id); };
+                  button.onclick = function () { OSFHub.open(panel.id); };
                   nav.appendChild(button);
                 });
+                OSFHub._syncActive();
               }
             };
             OSFHub.setPanels(#{index});
